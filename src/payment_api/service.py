@@ -33,20 +33,19 @@ class MetaDataDict(TypedDict):
 class PaymentService:
     async def initialize_payment(self, payload: InitPayment, message: Message):
         async with get_session_ctx() as session:
-            user = await self.get_user_by_telegram_id(
-                telegram_id=payload.telegram_id, session=session
-            )
+            user = await self.get_user(user_id=payload.user_id, session=session)
             # A portal username may be used on more than one channel. The
             # telegram_id is the channel identity, so never update another
             # channel's row merely because its portal username matches.
             if user is None:
                 user = await self.create_user(user_info=payload)
             else:
-                await self.update_info(
-                    telegram_id=user.telegram_id,
-                    info={"user_id": payload.user_id, "level": payload.level},
-                    session=session,
-                )
+                # await self.update_info(
+                #     username=user.user_id,
+                #     info={"user_id": payload.user_id, "level": payload.level},
+                #     session=session,
+                # )
+                pass
             if (
                 await self.payment_expired(
                     user_id=user.user_id, telegram_id=user.telegram_id, session=session
@@ -242,6 +241,7 @@ class PaymentService:
         reference = data.get("reference")
         if reference:
             from redis_config import red
+
             if await red.get(f"paystack:processed:{reference}"):
                 return {"status": "already_processed"}
 
@@ -255,29 +255,39 @@ class PaymentService:
 
         # A portal account can have one Telegram row and one or more WhatsApp
         # rows. Keep the subscription fields synchronized across all channel IDs.
-        related_result = await session.execute(select(User).where(User.user_id == user_id))
+        related_result = await session.execute(
+            select(User).where(User.user_id == user_id)
+        )
         related_users = related_result.scalars().all()
         for related_user in related_users:
             related_user.is_paid = True
             related_user.expiry = expiry_date
             related_user.level = int(metadata.get("level") or related_user.level)
         await session.commit()
-        paid_ttl = int((timedelta(weeks=16 if plan_type == "semester" else 24)).total_seconds())
+        paid_ttl = int(
+            (timedelta(weeks=16 if plan_type == "semester" else 24)).total_seconds()
+        )
         await save_payment(user_id=user_id, truth_value="truth", ttl_seconds=paid_ttl)
         if reference:
             from redis_config import red
+
             await red.set(f"paystack:processed:{reference}", "1", ex=60 * 60 * 24 * 365)
 
         if channel == "whatsapp":
             phone = metadata.get("whatsapp_id") or str(telegram_id).removeprefix("wa:")
-            gateway_url = __import__("os").getenv("WHATSAPP_GATEWAY_URL", "").rstrip("/")
+            gateway_url = (
+                __import__("os").getenv("WHATSAPP_GATEWAY_URL", "").rstrip("/")
+            )
             gateway_token = __import__("os").getenv("WHATSAPP_GATEWAY_TOKEN", "")
             if phone and gateway_url and gateway_token:
                 try:
                     async with httpx.AsyncClient(timeout=20) as client:
                         await client.post(
                             f"{gateway_url}/send",
-                            json={"to": phone, "text": "✅ Payment verified successfully! Your Acadex subscription is now active. Send MENU to continue."},
+                            json={
+                                "to": phone,
+                                "text": "✅ Payment verified successfully! Your Acadex subscription is now active. Send MENU to continue.",
+                            },
                             headers={"Authorization": f"Bearer {gateway_token}"},
                         )
                 except Exception as exc:
@@ -298,9 +308,17 @@ class PaymentService:
         user = result.scalars().first()
         return user
 
-    async def update_info(self, telegram_id: str, info: dict, session: AsyncSession):
-        user = await self.get_user_by_telegram_id(
-            telegram_id=telegram_id, session=session
+    async def update_info(
+        self,
+        info: dict,
+        session: AsyncSession,
+        telegram_id: str = None,
+        username: str = None,
+    ):
+        user = (
+            await self.get_user_by_telegram_id(telegram_id=telegram_id, session=session)
+            if telegram_id is not None
+            else await self.get_user(user_id=username, session=session)
         )
         if user is None:
             raise HTTPException(status_code=404, detail="User not found")
@@ -319,7 +337,9 @@ class PaymentService:
         self, user_id: str, telegram_id: str, session: AsyncSession
     ):
         """Check the shared portal account subscription across channel records."""
-        current_user = await self.get_user_by_telegram_id(telegram_id=telegram_id, session=session)
+        current_user = await self.get_user_by_telegram_id(
+            telegram_id=telegram_id, session=session
+        )
         if current_user is None or current_user.user_id != user_id:
             raise HTTPException(status_code=404, detail="User not found")
 
@@ -327,7 +347,8 @@ class PaymentService:
         related_users = result.scalars().all()
         today = datetime.now().date()
         active_users = [
-            item for item in related_users
+            item
+            for item in related_users
             if item.is_paid and item.expiry is not None and today <= item.expiry
         ]
         if active_users:

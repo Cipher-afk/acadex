@@ -5,7 +5,7 @@ from aiogram.types import Message, FSInputFile, CallbackQuery
 from config import settings
 from aiogram.fsm.state import State, StatesGroup, default_state
 from aiogram.fsm.context import FSMContext
-from utils import hash_password, verify_password, ask_for_wait
+from utils import encrypt_portal_password, decrypt_portal_password, ask_for_wait
 from redis_config import save_userinfo, get_userinfo, get_payment, save_payment
 from scraper_file import main as scraper_main, warm_browser, shutdown_browser
 import asyncio
@@ -21,11 +21,16 @@ from buttons import (
     confirm_retry_buttons,
     build_payment_buttons,
     ButtonInfoDict,
+    edit_choice_buttons,
+    edit_login_buttons,
+    confirm_edit_more_buttons,
+    get_edit_university_buttons,
 )
 from payment_api.service import PaymentService
 from payment_api.models import MarketerModel, InitPayment
 from payment_api.db_models import Marketer
 from payment_api.database_config import get_session_ctx
+from typing import List
 
 bot = Bot(settings.BOT_TOKEN)
 dp = Dispatcher()
@@ -40,6 +45,14 @@ services_buttons = get_service_buttons()
 access_buttons = get_access_buttons()
 marketer_login_button = create_button("Login", "marketer_login")
 marketer_signup_button = create_button("Signup", "signup:marketer")
+edit_university_buttons = get_edit_university_buttons()
+
+
+async def send_confirm_edit_more_message(message: Message):
+    confirm_edit_more_btns = await confirm_edit_more_buttons()
+    await message.answer(
+        "Confirm Details or Keep editing", reply_markup=confirm_edit_more_btns
+    )
 
 
 async def generate_payment_link(telegram_username: str, message: Message):
@@ -67,6 +80,69 @@ async def generate_payment_link(telegram_username: str, message: Message):
     ):
         return False
     return True
+
+
+async def verify_user_for_service(callback: CallbackQuery):
+    message = callback.message
+    callback_data = callback.data
+    telegram_username = str(message.chat.id)
+    telegram_id = message.chat.id
+    data = await get_userinfo(telegram_username)
+    async with get_session_ctx as session:
+        telegram_user = await payment_service.get_user_by_telegram_id(
+            telegram_id=telegram_username, session=session
+        )
+    if telegram_user is None:
+        await message.answer("You have to login before using a service")
+        return
+    try:
+        username, password, university, level = (
+            data["username"],
+            data["password"],
+            data["university"],
+            data["level"],
+        )
+    except KeyError as e:
+        username = telegram_user.user_id
+    if telegram_user.user_id != username:
+        button_info_dict: List[ButtonInfoDict] = [
+            {
+                "button_name": f"Continue as {telegram_user.user_id}",
+                "button_callback": "choose_user:me",
+            },
+            {
+                "button_name": f"Continue as {username}",
+                "button_callback": "choose_user:other",
+            },
+        ]
+        choose_user_buttons = await build_payment_buttons(button_infos=button_info_dict)
+        user_choice = await ask_for_wait(
+            message=message,
+            text=f"You have another user with the username of {username} logged in",
+            callback_buttons=choose_user_buttons,
+        )
+        if user_choice == "me":
+            decrypted_password = await decrypt_portal_password(telegram_user.password)
+            returned_data = (
+                telegram_user.user_id,
+                decrypted_password,
+                telegram_user.university,
+            )
+        else:
+            decrypted_password = await decrypt_portal_password(password)
+            returned_data = username, decrypted_password, university
+    if callback_data != "download_receipts":
+        if not await generate_payment_link(
+            telegram_username=telegram_username, message=callback.message
+        ):
+            return False
+    await bot.send_message(
+        chat_id=7928624104,
+        text=f"{username} with level {level} and from {university} just attempted to download results",
+    )
+    print("Got username")
+    await message.answer("Working....")
+    return returned_data
 
 
 async def get_marketer_data(marketer: Marketer):
@@ -192,6 +268,13 @@ class RRRCodeState(StatesGroup):
     rrr_code = State()
 
 
+class EditUserinfoState(StatesGroup):
+    username: str = State()
+    password: str = State()
+    university: str = State()
+    level = State()
+
+
 @router.message(Command("start"))
 async def start_command(message: Message):
     await message.answer(
@@ -244,7 +327,6 @@ async def login(callback: CallbackQuery, state: FSMContext):
 @router.message(Command("login"))
 async def login(message: Message, state: FSMContext):
     university_buttons = get_university_buttons()
-    await message.answer("Enter portal username:")
     await message.answer("Pick your university", reply_markup=university_buttons)
     # await callback.message.answer("Enter portal username:")
     await state.set_state(LoginState.university)
@@ -524,6 +606,29 @@ async def store_university(callback: CallbackQuery, state: FSMContext):
 
 @router.message(LoginState.username)
 async def get_username(message: Message, state: FSMContext):
+    username = message.text
+    telegram_id = str(message.chat.id)
+    async with get_session_ctx() as session:
+        user = await payment_service.get_user(user_id=username, session=session)
+    if user is not None:
+        if user.password is not None:
+            await message.answer(
+                "You are already logged in continue by using acadex services",
+                reply_markup=services_buttons,
+            )
+            await state.clear()
+            return
+        elif user.telegram_id is None:
+            info = {"telegram_id": telegram_id}
+            await payment_service.update_info(
+                username=username, info=info, session=session
+            )
+            await message.answer(
+                "Your account_id was just linked you can now continue with acadex services",
+                reply_markup=services_buttons,
+            )
+            await state.clear()
+            return
     await state.update_data(username=message.text)
     await message.answer("Enter portal password:")
     await state.set_state(LoginState.password)
@@ -570,25 +675,47 @@ async def get_level(message: Message, state: FSMContext):
         print(
             f'Got username: {telegram_username} and password: {"*"*len(password)} and level: {level}'
         )
+        encrypted_password = await encrypt_portal_password(password=password)
+        edit_profile_buttons = await edit_login_buttons()
+        edit_choice: str | dict = await ask_for_wait(
+            message=message,
+            text="Confirm that all your details are correct",
+            callback_buttons=edit_profile_buttons,
+        )
+        if edit_choice != "confirmed":
+            for key, value in edit_choice.items():
+                if key == "university":
+                    university = value
+                elif key == "username":
+                    username = value
+                elif key == "password":
+                    encrypted_password = value
+                elif key == "level":
+                    level = value
+
         await save_userinfo(
             university=university,
             telegram_username=str(telegram_username),
             username=username,
-            password=password,
+            password=encrypted_password,
             level=str(level),
             referrer=referrer if referrer is not None else "none",
         )
+        user = await payment_service.get_user_by_telegram_id(
+            telegram_id=telegram_username, session=session
+        )
         user_info = InitPayment(
             user_id=username,
-            telegram_id=str(telegram_username),
+            telegram_id=(
+                str(telegram_username) if user is None else None
+            ),  # This checks if this telegram id is in use if it is the new user being created on this device will have a telegram id of none so when they login on their device it updates it
+            password=encrypted_password,
             level=level,
             referrer=referrer,
         )
         print(f"Referrer:{referrer}")
         async with get_session_ctx() as session:
-            user = await payment_service.get_user_by_telegram_id(
-                telegram_id=str(telegram_username), session=session
-            )
+            user = await payment_service.get_user(user_id=username, session=session)
         if user is None:
             user = await payment_service.create_user(user_info=user_info)
         print(user, flush=True)
@@ -613,31 +740,11 @@ async def get_level(message: Message, state: FSMContext):
 async def get_payment_receipts(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = str(message.chat.id)
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    try:
-        level = data["level"]
-        user_id = data["username"]
-    except KeyError as e:
-        print(e)
-        await message.answer("Please login before downlaoding")
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    # if not await payment_verified(
-    #     user_id=user_id, telegram_id=telegram_id, level=level, message=message, bot=bot
-    # ):
-    #     return
-    username, password, university = (
-        data["username"],
-        data["password"],
-        data["university"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download payment receipts",
-    )
-    print("Got username")
-    await message.answer("Working....")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -665,25 +772,11 @@ async def get_payment_receipts(callback: CallbackQuery, bot: Bot):
 async def get_results(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = str(message.chat.id)
     telegram_id = message.chat.id
-    data = await get_userinfo(telegram_username)
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download results",
-    )
-    print("Got username")
-    await message.answer("Working....")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -704,25 +797,11 @@ async def get_results(callback: CallbackQuery, bot: Bot):
 async def get_result_summary(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = message.chat.id
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download result summary",
-    )
-    print("Got username")
-    await message.answer("Working....")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -743,24 +822,11 @@ async def get_result_summary(callback: CallbackQuery, bot: Bot):
 async def get_courses(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = message.chat.id
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download course registration",
-    )
-    print("Got username")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -781,24 +847,11 @@ async def get_courses(callback: CallbackQuery, bot: Bot):
 async def get_biodata(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = message.chat.id
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download biodata",
-    )
-    print("Got username")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -819,24 +872,11 @@ async def get_biodata(callback: CallbackQuery, bot: Bot):
 async def get_admission_forms(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = message.chat.id
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download admission forms",
-    )
-    print("Got username")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -857,24 +897,11 @@ async def get_admission_forms(callback: CallbackQuery, bot: Bot):
 async def pay_fee_block(callback: CallbackQuery, bot: Bot):
     await callback.answer()
     message = callback.message
-    telegram_username = message.chat.id
-    data = await get_userinfo(telegram_username)
     telegram_id = message.chat.id
-    if not await generate_payment_link(
-        telegram_username=telegram_username, message=callback.message
-    ):
+    verified_data = await verify_user_for_service(callback=callback)
+    if verified_data == False:
         return
-    username, password, university, level = (
-        data["username"],
-        data["password"],
-        data["university"],
-        data["level"],
-    )
-    await bot.send_message(
-        chat_id=7928624104,
-        text=f"{username} with level {level} and from {university} just attempted to download admission forms",
-    )
-    print("Got username")
+    username, university, password = verified_data
     try:
         task = asyncio.create_task(
             scraper_main(
@@ -981,6 +1008,98 @@ async def save_payment_type(callback: CallbackQuery):
         await callback.message.answer(
             f"Getting payment link for per {type_choice} subscription"
         )
+
+
+@router.callback_query(F.data.startswith("choose_user"))
+async def pick_user(callback: CallbackQuery):
+    await callback.answer()
+    user_id = callback.message.chat.id
+    future = future_sessions[user_id]
+    if future and not future.done():
+        callback_data = callback.data
+        user_choice = callback_data.split(":")[1]
+        future.set_result(user_choice)
+
+
+@router.callback_query(F.data.startswith("edit-details"))
+async def edit_details(callback: CallbackQuery):
+    await callback.answer()
+    user_id = callback.message.chat.id
+    data = callback.data
+    choice = data.split(":")[1]
+    future = future_sessions[user_id]
+    if choice == "confirm":
+        if future and not future.done():
+            future.set_result("confirmed")
+        else:
+            await callback.message.edit_text(
+                "Pick a detail to edit", reply_markup=edit_choice_buttons
+            )
+
+
+@router.callback_query(F.data.startswith("profile_edit"))
+async def pick_to_edit(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    message = callback.message
+    data = callback.data
+    choice = data.split(":")[1]
+    if choice == "university":
+        await message.answer(
+            "Pick Your University", reply_markup=edit_university_buttons
+        )
+        await state.set_state(EditUserinfoState.university)
+    elif choice == "username":
+        await message.answer("Enter Correct Username")
+        state.set_state(EditUserinfoState.username)
+    elif choice == "password":
+        await message.answer("Enter Correct Password")
+        state.set_state(EditUserinfoState.password)
+    elif choice == "level":
+        await message.answer("Enter Level")
+        state.set_state(EditUserinfoState.level)
+
+
+@router.message(EditUserinfoState.username)
+async def set_username(message: Message, state: FSMContext):
+    username = message.text
+    state.update_data(username=username)
+    await send_confirm_edit_more_message()
+
+
+@router.message(EditUserinfoState.password)
+async def set_username(message: Message, state: FSMContext):
+    password = message.text
+    encrypted_password = await encrypt_portal_password(password)
+    await state.update_data(password=encrypted_password)
+    await message.delete()
+    await send_confirm_edit_more_message()
+
+
+@router.message(EditUserinfoState.level)
+async def set_username(message: Message, state: FSMContext):
+    level = message.text
+    await state.update_data(level=level)
+    await send_confirm_edit_more_message()
+
+
+@router.callback_query(F.data.startswith("edit-university"))
+async def edit_university(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    data = callback.data
+    university = data.split(":")[1]
+    await state.update_data(university=university)
+    await send_confirm_edit_more_message()
+
+
+@router.callback_query(F.data == "confirm-details")
+async def handle_edit_confirmation(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
+    user_id = callback.message.chat.id
+    state_data = await state.get_data()
+    future = future_sessions[user_id]
+    if future and not future.done():
+        future.set_result(state_data)
+    await state.clear()
 
 
 @stop_router.message(F.text.in_({"stop", "Stop", "STOP"}))

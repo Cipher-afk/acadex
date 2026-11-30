@@ -11,17 +11,28 @@ from sqlmodel import (
 from datetime import datetime
 import sqlalchemy.dialects.postgresql as pg
 from typing import Optional, List
+from uuid import UUID, uuid4
 
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
-    telegram_id: str = Field(
-        sa_column=Column(pg.VARCHAR, nullable=False, primary_key=True)
+    user_uid: UUID = Field(
+        default_factory=uuid4,
+        sa_column=Column(pg.VARCHAR, nullable=False, primary_key=True),
     )
-    user_id: str
+    telegram_id: str = Field(
+        sa_column=Column(pg.VARCHAR, nullable=True, unique=True, server_default=None)
+    )
+    user_id: str = Field(sa_column=Column(pg.VARCHAR, unique=True, nullable=False))
+    university: str = Field(
+        sa_column=Column(pg.VARCHAR, server_default=None, nullable=True)
+    )
+    password: str = Field(
+        sa_column=Column(pg.VARCHAR, nullable=True, server_default=None)
+    )
     is_paid: bool = Field(sa_column=Column(pg.BOOLEAN, server_default=text("False")))
     level: int
-    referrer:Optional[str] = Field(foreign_key='marketer.username',nullable=True)
+    referrer: Optional[str] = Field(foreign_key="marketer.username", nullable=True)
     expiry: datetime = Field(
         sa_column=Column(pg.DATE, nullable=True, server_default=None)
     )
