@@ -701,9 +701,10 @@ async def get_level(message: Message, state: FSMContext):
             level=str(level),
             referrer=referrer if referrer is not None else "none",
         )
-        user = await payment_service.get_user_by_telegram_id(
-            telegram_id=telegram_username, session=session
-        )
+        async with get_session_ctx() as session:
+            user = await payment_service.get_user_by_telegram_id(
+                telegram_id=telegram_username, session=session
+            )
         user_info = InitPayment(
             user_id=username,
             telegram_id=(
