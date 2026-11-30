@@ -1032,10 +1032,10 @@ async def edit_details(callback: CallbackQuery):
     if choice == "confirm":
         if future and not future.done():
             future.set_result("confirmed")
-        else:
-            await callback.message.edit_text(
-                "Pick a detail to edit", reply_markup=edit_choice_buttons
-            )
+    else:
+        await callback.message.edit_text(
+            "Pick a detail to edit", reply_markup=edit_choice_buttons
+        )
 
 
 @router.callback_query(F.data.startswith("profile_edit"))
