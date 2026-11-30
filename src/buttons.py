@@ -1,10 +1,11 @@
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from aiogram.types import InlineKeyboardButton
-from typing import List,Dict,TypedDict
+from typing import List, Dict, TypedDict
+
 
 class ButtonInfoDict(TypedDict):
-    button_name:str
-    button_callback:str
+    button_name: str
+    button_callback: str
 
 
 def get_service_buttons():
@@ -15,7 +16,7 @@ def get_service_buttons():
     builder.button(text="Download Courses 📄", callback_data="download_courses")
     builder.button(text="Download_Biodata 🧾", callback_data="download_biodata")
     builder.button(text="Download Admission Forms 📄", callback_data="admission_forms")
-    builder.button(text='Pay for Fee Block',callback_data='pay_fee_block')
+    builder.button(text="Pay for Fee Block", callback_data="pay_fee_block")
     builder.adjust(2)
     return builder.as_markup()
 
@@ -35,6 +36,19 @@ def get_university_buttons(marketer: bool = False):
     builder.button(
         text="Rivers State University Of Science and Technology",
         callback_data="university:RSU" if not marketer else "marketer_university:RSU",
+    )
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def get_edit_university_buttons():
+    builder = InlineKeyboardBuilder()
+    builder.button(
+        text="Federal University Of Otueke", callback_data="edit-university:FUO"
+    )
+    builder.button(
+        text="Rivers State University Of Science and Technology",
+        callback_data="edit-university:RSU",
     )
     builder.adjust(2)
     return builder.as_markup()
@@ -63,9 +77,49 @@ def confirm_retry_buttons(gain_made: int):
     builder.adjust(2)
     return builder.as_markup()
 
-async def build_payment_buttons(button_infos:List[ButtonInfoDict]):
+
+async def build_payment_buttons(button_infos: List[ButtonInfoDict]):
     builder = InlineKeyboardBuilder()
     for button_info in button_infos:
-        builder.button(text=button_info['button_name'],callback_data=button_info['button_callback'])
+        builder.button(
+            text=button_info["button_name"],
+            callback_data=button_info["button_callback"],
+        )
     builder.adjust(2)
     return builder.as_markup()
+
+
+async def edit_login_buttons():
+    edit_button_info: List[ButtonInfoDict] = [
+        {"button_name": "Confirm Details", "button_callback": "edit-details:confirm"},
+        {"button_name": "Edit Details", "button_callback": "edit-details:edit"},
+    ]
+    edit_buttons = await build_payment_buttons(edit_button_info)
+    return edit_buttons
+
+
+async def edit_choice_buttons():
+    edit_choice_info: List[ButtonInfoDict] = [
+        {
+            "button_name": "Edit University",
+            "button_callback": "profile_edit:university",
+        },
+        {"button_name": "Edit Username", "button_callback": "profile_edit:username"},
+        {"button_name": "Edit Password", "button_callback": "profile_edit:password"},
+        {"button_name": "Edit Level", "button_callback": "profile_edit:level"},
+    ]
+    edit_choice_buttons = await build_payment_buttons(edit_choice_info)
+    return edit_choice_buttons
+
+
+async def confirm_edit_more_buttons():
+    confirm_edit_more_info: List[ButtonInfoDict] = [
+        {
+            "button_name": "Confirm",
+            "button_callback": "confirm-details",
+            "button_name": "Edit More",
+            "button_callback": "edit-details:edit",
+        }
+    ]
+    confirm_edit_more_buttons = await build_payment_buttons(confirm_edit_more_info)
+    return confirm_edit_more_buttons
