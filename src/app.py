@@ -548,7 +548,7 @@ async def confirm_payment(callback: CallbackQuery, bot: Bot, state: FSMContext):
     data = await state.get_data()
     account_number = data["account_number"]
     bank = data["bank"]
-    account_name = data["bank"]
+    account_name = data["account_name"]
     amount_to_withdraw = data["amount_to_withdraw"]
     telegram_id = str(callback.message.chat.id)
     if float(amount_to_withdraw) < float(1000):
@@ -611,15 +611,23 @@ async def get_username(message: Message, state: FSMContext):
     async with get_session_ctx() as session:
         user = await payment_service.get_user(user_id=username, session=session)
     if user is not None:
-        if user.password is not None:
+        if user.password is not None and user.telegram_id is not None:
             await message.answer(
                 "You are already logged in continue by using acadex services",
                 reply_markup=services_buttons,
             )
             await state.clear()
             return
-        elif user.telegram_id is None:
+        elif user.telegram_id is None and user.password is not None:
             info = {"telegram_id": telegram_id}
+            await save_userinfo(
+                university=user.university,
+                telegram_username=str(telegram_id),
+                username=username,
+                password=user.password,
+                level=str(user.level),
+                referrer=user.referrer,
+            )
             await payment_service.update_info(
                 username=username, info=info, session=session
             )
@@ -747,7 +755,7 @@ async def get_payment_receipts(callback: CallbackQuery, bot: Bot):
     if verified_data == False:
         return
     username, university, password = verified_data
-    try:
+    try: 
         task = asyncio.create_task(
             scraper_main(
                 university=university,
