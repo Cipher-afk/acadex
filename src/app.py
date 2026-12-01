@@ -1066,7 +1066,7 @@ async def pick_to_edit(callback: CallbackQuery, state: FSMContext):
 async def set_username(message: Message, state: FSMContext):
     username = message.text
     state.update_data(username=username)
-    await send_confirm_edit_more_message()
+    await send_confirm_edit_more_message(message=message)
 
 
 @router.message(EditUserinfoState.password)
@@ -1075,23 +1075,24 @@ async def set_username(message: Message, state: FSMContext):
     encrypted_password = await encrypt_portal_password(password)
     await state.update_data(password=encrypted_password)
     await message.delete()
-    await send_confirm_edit_more_message()
+    await send_confirm_edit_more_message(message=message)
 
 
 @router.message(EditUserinfoState.level)
 async def set_username(message: Message, state: FSMContext):
     level = message.text
     await state.update_data(level=level)
-    await send_confirm_edit_more_message()
+    await send_confirm_edit_more_message(message=message)
 
 
 @router.callback_query(F.data.startswith("edit-university"))
 async def edit_university(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
+    message = callback.message
     data = callback.data
     university = data.split(":")[1]
     await state.update_data(university=university)
-    await send_confirm_edit_more_message()
+    await send_confirm_edit_more_message(message=message)
 
 
 @router.callback_query(F.data == "confirm-details")
