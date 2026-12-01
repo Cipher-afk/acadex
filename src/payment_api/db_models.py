@@ -18,7 +18,7 @@ class User(SQLModel, table=True):
     __tablename__ = "users"
     user_uid: UUID = Field(
         default_factory=uuid4,
-        sa_column=Column(pg.VARCHAR, nullable=False, primary_key=True),
+        sa_column=Column(pg.UUID, nullable=False, primary_key=True),
     )
     telegram_id: str = Field(
         sa_column=Column(pg.VARCHAR, nullable=True, unique=True, server_default=None)

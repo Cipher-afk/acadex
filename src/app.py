@@ -1065,7 +1065,7 @@ async def pick_to_edit(callback: CallbackQuery, state: FSMContext):
 @router.message(EditUserinfoState.username)
 async def set_username(message: Message, state: FSMContext):
     username = message.text
-    state.update_data(username=username)
+    await state.update_data(username=username)
     await send_confirm_edit_more_message(message=message)
 
 
