@@ -631,7 +631,7 @@ async def get_username(message: Message, state: FSMContext):
                 username=username,
                 password=user.password,
                 level=str(user.level),
-                referrer=user.referrer,
+                referrer=user.referrer if user.referrer is not None else "none",
             )
             await message.answer(
                 "Your account_id was just linked you can now continue with acadex services",
