@@ -618,8 +618,13 @@ async def get_username(message: Message, state: FSMContext):
             )
             await state.clear()
             return
+        
         elif user.telegram_id is None and user.password is not None:
             info = {"telegram_id": telegram_id}
+            print(user,flush=True)
+            await payment_service.update_info(
+                username=username, info=info, session=session
+            )
             await save_userinfo(
                 university=user.university,
                 telegram_username=str(telegram_id),
@@ -627,9 +632,6 @@ async def get_username(message: Message, state: FSMContext):
                 password=user.password,
                 level=str(user.level),
                 referrer=user.referrer,
-            )
-            await payment_service.update_info(
-                username=username, info=info, session=session
             )
             await message.answer(
                 "Your account_id was just linked you can now continue with acadex services",
