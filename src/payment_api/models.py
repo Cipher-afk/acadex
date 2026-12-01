@@ -4,7 +4,7 @@ from pydantic import BaseModel
 class InitPayment(BaseModel):
     user_id: str
     password: str = None
-    telegram_id: str
+    telegram_id: str|None = None
     level: int
     referrer: str | None = None
     type: str | None = None
