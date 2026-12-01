@@ -1029,7 +1029,7 @@ async def edit_details(callback: CallbackQuery):
     user_id = callback.message.chat.id
     data = callback.data
     choice = data.split(":")[1]
-    edit_choice_btn = edit_choice_buttons()
+    edit_choice_btn = await edit_choice_buttons()
     future = future_sessions[user_id]
     if choice == "confirm":
         if future and not future.done():
