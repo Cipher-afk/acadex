@@ -117,9 +117,11 @@ async def confirm_edit_more_buttons():
         {
             "button_name": "Confirm",
             "button_callback": "confirm-details",
+        },
+        {
             "button_name": "Edit More",
             "button_callback": "edit-details:edit",
-        }
+        },
     ]
     confirm_edit_more_buttons = await build_payment_buttons(confirm_edit_more_info)
     return confirm_edit_more_buttons
