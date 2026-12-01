@@ -1053,13 +1053,13 @@ async def pick_to_edit(callback: CallbackQuery, state: FSMContext):
         await state.set_state(EditUserinfoState.university)
     elif choice == "username":
         await message.answer("Enter Correct Username")
-        state.set_state(EditUserinfoState.username)
+        await state.set_state(EditUserinfoState.username)
     elif choice == "password":
         await message.answer("Enter Correct Password")
-        state.set_state(EditUserinfoState.password)
+        await state.set_state(EditUserinfoState.password)
     elif choice == "level":
         await message.answer("Enter Level")
-        state.set_state(EditUserinfoState.level)
+        await state.set_state(EditUserinfoState.level)
 
 
 @router.message(EditUserinfoState.username)
