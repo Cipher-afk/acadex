@@ -693,7 +693,7 @@ async def get_level(message: Message, state: FSMContext):
                     encrypted_password = value
                 elif key == "level":
                     level = value
-	print(encrypted_password,flush=True)
+        print(encrypted_password,flush=True)
         await save_userinfo(
             university=university,
             telegram_username=str(telegram_username),
