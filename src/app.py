@@ -611,15 +611,7 @@ async def get_username(message: Message, state: FSMContext):
     async with get_session_ctx() as session:
         user = await payment_service.get_user(user_id=username, session=session)
     if user is not None:
-        if user.password is not None and user.telegram_id is not None:
-            await message.answer(
-                "You are already logged in continue by using acadex services",
-                reply_markup=services_buttons,
-            )
-            await state.clear()
-            return
-        
-        elif user.telegram_id is None and user.password is not None:
+        if user.telegram_id is None and user.password is not None:
             info = {"telegram_id": telegram_id}
             print(user,flush=True)
             await payment_service.update_info(
@@ -639,6 +631,14 @@ async def get_username(message: Message, state: FSMContext):
             )
             await state.clear()
             return
+        elif user.password is not None and user.telegram_id is not None:
+            await message.answer(
+                "You are already logged in continue by using acadex services",
+                reply_markup=services_buttons,
+            )
+            await state.clear()
+            return
+        
     await state.update_data(username=message.text)
     await message.answer("Enter portal password:")
     await state.set_state(LoginState.password)

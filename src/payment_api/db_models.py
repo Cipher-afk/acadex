@@ -20,7 +20,7 @@ class User(SQLModel, table=True):
         default_factory=uuid4,
         sa_column=Column(pg.UUID, nullable=False, primary_key=True),
     )
-    telegram_id: str = Field(
+    telegram_id: str|None = Field(
         sa_column=Column(pg.VARCHAR, nullable=True, unique=True, server_default=None)
     )
     user_id: str = Field(sa_column=Column(pg.VARCHAR, unique=True, nullable=False))
