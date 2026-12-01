@@ -642,6 +642,7 @@ async def get_password(message: Message, state: FSMContext):
         user = await payment_service.get_user_by_telegram_id(
             telegram_id=telegram_id, session=session
         )
+    await message.delete()
     if user is not None:
         await message.answer("Enter Current Level[Just the number (eg. 100)]: ")
         await state.update_data(referrer="none")
@@ -1028,13 +1029,14 @@ async def edit_details(callback: CallbackQuery):
     user_id = callback.message.chat.id
     data = callback.data
     choice = data.split(":")[1]
+    edit_choice_btn = edit_choice_buttons()
     future = future_sessions[user_id]
     if choice == "confirm":
         if future and not future.done():
             future.set_result("confirmed")
     else:
         await callback.message.edit_text(
-            "Pick a detail to edit", reply_markup=edit_choice_buttons
+            "Pick a detail to edit", reply_markup=edit_choice_btn
         )
 
 
