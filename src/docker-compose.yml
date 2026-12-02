@@ -6,7 +6,7 @@ services: #Create the services you want to run together
     restart: unless-stopped
     environment: 
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=kudos123
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (same password as in DATABASE_URL)}
       - POSTGRES_DB=acadex
     volumes: 
       - postgres_data:/var/lib/postgresql/data

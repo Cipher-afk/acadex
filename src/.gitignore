@@ -6,3 +6,5 @@ __init__.py
 __pycache__
 *.db
 .jobs/
+backup.sql
+*.sql

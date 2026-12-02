@@ -2,6 +2,7 @@ from redis.asyncio import Redis
 import asyncio
 from config import settings
 from datetime import timedelta
+from cryptography.fernet import InvalidToken
 from utils import encrypt_portal_password, decrypt_portal_password
 
 REDIS_PASSWORD = settings.REDIS_PASSWORD
@@ -30,8 +31,8 @@ async def save_userinfo(
     await red.hset(
         telegram_username,
         mapping={
-            f"username": username,
-            f"password": encrypted_password,
+            "username": username,
+            "password": encrypted_password,
             "level": level,
             "university": university,
             "referrer": referrer,
@@ -41,10 +42,18 @@ async def save_userinfo(
 
 async def get_userinfo(telegram_username: str):
     user_info = await red.hgetall(telegram_username)
-    encrypted_password = user_info["password"]
-    user_info["password"] = await decrypt_portal_password(
-        encrypted_password=encrypted_password
-    )
+    if not user_info:
+        # Not logged in: callers test for a falsy result / missing keys.
+        return {}
+    encrypted_password = user_info.get("password")
+    if encrypted_password:
+        try:
+            user_info["password"] = await decrypt_portal_password(
+                encrypted_password=encrypted_password
+            )
+        except InvalidToken:
+            # Corrupt / re-keyed record: treat as logged out so the user re-logs in.
+            return {}
     return user_info
 
 

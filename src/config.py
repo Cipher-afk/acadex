@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     ADMINS_CODE: str
     ADMINS_TELEGRAM_ID: int
     FERNET_KEY: str
+    # Optional: shared secret for the internal /init-payment endpoint (disabled when empty)
+    INTERNAL_API_TOKEN: str = ""
+    # Optional: Paystack customer email. When empty a per-user placeholder is used.
+    PAYSTACK_EMAIL: str = ""
     model_config = SettingsConfigDict(env_file="./.env", extra="ignore")
 
 

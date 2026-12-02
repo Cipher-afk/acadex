@@ -98,7 +98,7 @@ async def get_menu(
             await bot.send_photo(
                 chat_id=message.chat.id,
                 photo=FSInputFile(Path(BASE_DIR, "error1-screenshot.png")),
-                caption=e,
+                caption=str(e)[:200],
             )
             await message.answer("❌ Network Timeout Retrying...")
             await page.close()
@@ -625,7 +625,7 @@ async def pay_with_remita(remita_page: Page, rrr_code: str, bot: Bot, message: M
         callback_buttons=confirmation_buttons,
         timeout=30000,
     )
-    if payment_choice == "No":
+    if payment_choice != "Confirm":
         await message.answer(
             "Please verify your details and try again later Thank You for using Acadex"
         )
@@ -676,13 +676,17 @@ Total Amount: {details_text[3]}
         callback_buttons=sent_the_money_buttons,
         timeout=30000,
     )
-    if sent_the_money_choice == "True":
-        if datetime.now() >= expiry_time:
-            await message.answer(
-                "Time Limit Reached for sending the money please try again"
-            )
-            return
-    sent_the_money_button.click()
+    if sent_the_money_choice != "True":
+        await message.answer(
+            "Payment not confirmed, so I stopped here. Check your portal if you already sent the money."
+        )
+        return
+    if datetime.now() >= expiry_time:
+        await message.answer(
+            "Time Limit Reached for sending the money please try again"
+        )
+        return
+    await sent_the_money_button.click()
     await message.answer(
         "Remita is Processing your payment please wait for a few minutes.."
     )
@@ -777,7 +781,7 @@ async def pay_fee_block(
         callback_buttons=confirmation_buttons,
         timeout=30000,
     )
-    if confirmation_choice == "No":
+    if confirmation_choice != "Confirm":
         await popup_div.locator("button.swal2-deny").click()
         await message.answer("Payment Cancelled")
         return
@@ -810,7 +814,7 @@ async def pay_fee_block(
         callback_buttons=info_confirmation_buttons,
         timeout=30000,
     )
-    if info_confirmation_choice == "No":
+    if info_confirmation_choice != "Confirm":
         await message.answer(
             "Payment Failed You can try again after resolving your details"
         )
@@ -835,7 +839,7 @@ async def pay_fee_block(
         callback_buttons=confirm_rrr_buttons,
         timeout=30000,
     )
-    if confirm_rrr_choice is None:
+    if confirm_rrr_choice is None or confirm_rrr_choice == "No":
         await message.answer("Please enter a valid code when tryng again")
         return
     rrr_code = confirm_rrr_choice
@@ -859,8 +863,11 @@ async def login(
 ):
     # await message.answer("Login Started")
     MAX_RETRIES = 5
-    session_expired = False
+    MAX_RELOGINS = 3
+    relogins = 0
     while True:
+        session_expired = False
+        page = None
         try:
             page = await context.new_page()
             if university in UNIVERSITIES_PERMITTED:
@@ -925,10 +932,19 @@ async def login(
                                         "Getting your profile details...🔃"
                                     )
                             except TimeoutError:
-                                if page.get_by_text(
-                                    "You are not signed in or your session has expired."
+                                if (
+                                    await page.get_by_text(
+                                        "You are not signed in or your session has expired."
+                                    ).count()
+                                    > 0
                                 ):
                                     session_expired = True
+                                    relogins += 1
+                                    if relogins > MAX_RELOGINS:
+                                        await message.answer(
+                                            "Your portal session keeps expiring. Please try again later 🤕"
+                                        )
+                                        return False
                                     await message.answer(
                                         "Your session has expired attempting to relogin 🤕\nI will get your dashboard even if it kills me you just relax 👩‍💻🤖"
                                     )
@@ -941,6 +957,7 @@ async def login(
                                             Path(BASE_DIR, "error-screenshot.png")
                                         ),
                                     )
+                                    await page.close()
                                     break
                                 await page.screenshot(
                                     path=Path(BASE_DIR, "error-screenshot.png")
@@ -986,7 +1003,8 @@ async def login(
         except TimeoutError as e:
             print(e, flush=True)
             await message.answer("❌ Network Timeout Retrying....")
-            await page.close()
+            if page is not None:
+                await page.close()
             continue
 
 
@@ -1212,93 +1230,89 @@ async def main(
         await message.answer("Scrape started")
         await message.answer("Loading...")
         context, page = await _open_page(job)
-        if await get_url() == "":
-            print("None")
-            session_url = await get_url()
-        else:
-            session_url, page = await login(
-                university=university,
-                context=context,
-                username=username,
-                password=password,
-                message=message,
-                bot=bot,
-            )
-            if session_url is not False:
-                await store_url(session_url)
-                await message.answer("✅ Logged In Successfully")
-                await message.answer("Getting Profile details... 👨‍💻")
-            else:
-                return
-            try:
-                if download_info == "payment_receipts":
-                    documents = await download_payment_receipts(
-                        session_url=session_url,
-                        page=page,
-                        context=context,
-                        message=message,
-                        bot=bot,
-                    )
-                elif download_info == "results":
-                    documents = await download_results(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
-                elif download_info == "result_summary":
-                    documents = await get_result_summary(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
-                elif download_info == "courses":
-                    documents = await download_courses(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
+        login_result = await login(
+            university=university,
+            context=context,
+            username=username,
+            password=password,
+            message=message,
+            bot=bot,
+        )
+        if not login_result:
+            return
+        session_url, page = login_result
+        await store_url(session_url)
+        await message.answer("✅ Logged In Successfully")
+        await message.answer("Getting Profile details... 👨‍💻")
+        try:
+            if download_info == "payment_receipts":
+                documents = await download_payment_receipts(
+                    session_url=session_url,
+                    page=page,
+                    context=context,
+                    message=message,
+                    bot=bot,
+                )
+            elif download_info == "results":
+                documents = await download_results(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
+            elif download_info == "result_summary":
+                documents = await get_result_summary(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
+            elif download_info == "courses":
+                documents = await download_courses(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
 
-                elif download_info == "biodata":
-                    await download_biodata(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
-                    print("Done")
+            elif download_info == "biodata":
+                await download_biodata(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
+                print("Done")
 
-                elif download_info == "admission_forms":
-                    await download_admmission_forms(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
-                elif download_info == "pay_fee_block":
-                    await pay_fee_block(
-                        context=context,
-                        page=page,
-                        session_url=session_url,
-                        message=message,
-                        bot=bot,
-                    )
-            except asyncio.CancelledError:
-                await context.close()
-                raise
-            except TimeoutError as e:
-                await message.answer("❌ Network Timeout Retry")
-                raise (e)
-                return
-            finally:
-                scraping_tasks.pop(message.chat.id, None)
+            elif download_info == "admission_forms":
+                await download_admmission_forms(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
+            elif download_info == "pay_fee_block":
+                await pay_fee_block(
+                    context=context,
+                    page=page,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                )
+        except asyncio.CancelledError:
+            await context.close()
+            raise
+        except TimeoutError as e:
+            await message.answer("❌ Network Timeout Retry")
+            raise (e)
+            return
+        finally:
+            scraping_tasks.pop(message.chat.id, None)
         print("Browser closing")
         await context.close()
 
@@ -1315,5 +1329,4 @@ async def main(
 # print("Payment clicked")
 
 
-if __name__ == "__main__":
-    asyncio.run(main("kudos.ajao", "07030625463", "courses"))
+# This module is imported by app.py / whatsapp_bridge.py; it has no CLI entry point.

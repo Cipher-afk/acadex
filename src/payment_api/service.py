@@ -4,12 +4,11 @@ from sqlmodel import select
 from .db_models import User, Marketer
 from .models import InitPayment, MarketerModel
 from config import settings
-import hmac, hashlib, json
-from redis_config import save_payment
+import hmac, hashlib, json, os, re
+from sqlalchemy import case
+from redis_config import save_payment, red
 from aiogram import Bot
-from pprint import pprint
 from datetime import datetime, date, timedelta
-from redis_config import save_payment
 from utils import hash_password, verify_password, ask_for_wait
 from payment_api.database_config import get_session_ctx
 from aiogram.types import Message
@@ -20,6 +19,13 @@ from typing import TypedDict
 
 PAYSTACK_SECRET = settings.PAYMENT_SECRET_KEY
 bot = Bot(token=settings.BOT_TOKEN)
+
+
+def _as_date(value):
+    """Normalise a DATE column value (or a stray datetime) to a plain date."""
+    if isinstance(value, datetime):
+        return value.date()
+    return value
 
 
 class MetaDataDict(TypedDict):
@@ -48,7 +54,9 @@ class PaymentService:
                 pass
             if (
                 await self.payment_expired(
-                    user_id=user.user_id, telegram_id=user.telegram_id, session=session
+                    user_id=user.user_id,
+                    telegram_id=payload.telegram_id or user.telegram_id,
+                    session=session,
                 )
                 == True
             ):
@@ -70,8 +78,13 @@ class PaymentService:
                     text="Pick a plan you want to pay for to unlock all services for a time period 🥳🥂\n\nPer Semester for 500 naira\n\nPer Session for 1000 naira",
                     callback_buttons=type_choice_buttons,
                 )
+                if type_choice not in {"semester", "session"}:
+                    # Timed out / no choice: do NOT treat this as "already paid".
+                    return {"payment_link": None, "no_choice": True}
                 metadata = {
-                    "telegram_id": user.telegram_id,
+                    # The chat that is paying (the matched row may belong to another channel
+                    # or have no telegram_id at all).
+                    "telegram_id": payload.telegram_id or user.telegram_id,
                     "level": user.level,
                     "user_id": user.user_id,
                     "type": type_choice,
@@ -89,7 +102,7 @@ class PaymentService:
         }
 
         data = {
-            "email": f"ajaokudos34@gmail.com",
+            "email": settings.PAYSTACK_EMAIL or "ajaokudos34@gmail.com",
             "amount": amount * 100,
             "channels": ["bank_transfer"],
             "metadata": metadata,
@@ -132,9 +145,9 @@ class PaymentService:
 
     async def create_user(self, user_info: InitPayment):
         async with get_session_ctx() as session:
-            user_data = user_info.model_dump()
+            user_data = user_info.model_dump(exclude={"type"})
             new_user = User(**user_data)
-            new_user.expiry = datetime.now() + timedelta(weeks=24)
+            new_user.expiry = date.today() + timedelta(weeks=24)
             session.add(new_user)
             await session.commit()
             return new_user
@@ -176,52 +189,100 @@ class PaymentService:
         return True if verified else False
 
     async def update_marketer_info(self, marketer: Marketer, info: dict):
+        # `marketer` usually came from a different (closed) session, so re-load it in THIS
+        # session; otherwise the changes are never persisted.
         async with get_session_ctx() as session:
             try:
+                result = await session.execute(
+                    select(Marketer).where(Marketer.telegram_id == marketer.telegram_id)
+                )
+                db_marketer = result.scalars().first()
+                if db_marketer is None:
+                    return False
                 for key, value in info.items():
-                    setattr(marketer, key, value)
+                    setattr(db_marketer, key, value)
                 await session.commit()
-                await session.refresh(marketer)
                 return True
             except Exception as e:
                 print(e, flush=True)
+                await session.rollback()
                 return False
+
+    async def record_marketer_withdrawal(
+        self, marketer_username: str, amount: float, paid_users: int
+    ) -> bool:
+        """Atomically add `amount` to amount_paid if it is still available.
+
+        Locks the marketer row so a double tap cannot withdraw the same earnings twice.
+        """
+        async with get_session_ctx() as session:
+            result = await session.execute(
+                select(Marketer)
+                .where(Marketer.username == marketer_username)
+                .with_for_update()
+            )
+            db_marketer = result.scalars().first()
+            if db_marketer is None or db_marketer.barred:
+                return False
+            already_paid = int(db_marketer.amount_paid or 0)
+            available = (1000 * paid_users * 0.2) - already_paid
+            if amount < 1000 or amount > available + 1e-6:
+                return False
+            db_marketer.amount_paid = already_paid + int(round(amount))
+            await session.commit()
+            return True
+
+    async def adjust_marketer_paid(self, marketer_username: str, delta: float) -> bool:
+        """Used to roll back a withdrawal when the admin could not be notified."""
+        async with get_session_ctx() as session:
+            result = await session.execute(
+                select(Marketer)
+                .where(Marketer.username == marketer_username)
+                .with_for_update()
+            )
+            db_marketer = result.scalars().first()
+            if db_marketer is None:
+                return False
+            db_marketer.amount_paid = max(
+                0, int(db_marketer.amount_paid or 0) + int(round(delta))
+            )
+            await session.commit()
+            return True
 
     async def get_users_referred_by_marketer(self, marketer_username: str):
         async with get_session_ctx() as session:
             statement = select(User).where(User.referrer == marketer_username)
             results = await session.execute(statement=statement)
             users = results.scalars().all()
-            print(users, flush=True)
-            paid_users = (
-                filter(lambda user: user.is_paid == True, users) if users else None
-            )
+            # Count portal accounts, not rows: a student on Telegram AND WhatsApp has two
+            # rows but is one referral (otherwise the marketer is paid twice).
             return {
-                "all_users": len(users) if users else 0,
-                "paid_users": (
-                    len(list(paid_users))
-                    if paid_users is not None and paid_users
-                    else 0
-                ),
+                "all_users": len({u.user_id for u in users}),
+                "paid_users": len({u.user_id for u in users if u.is_paid}),
             }
 
     async def verify_payment(self, body: bytes, session: AsyncSession):
-        """Apply a verified Paystack success event to the correct channel user.
+        """Apply a verified Paystack success event to the portal account that paid.
 
         Legacy events without a channel remain Telegram events, preserving the
         existing bot's payment metadata contract.
         """
-        payload: dict = json.loads(body)
+        try:
+            payload: dict = json.loads(body)
+        except ValueError:
+            return {"status": "ignored", "reason": "invalid_json"}
         event = payload.get("event")
         data = payload.get("data") or {}
         if event != "charge.success":
             return {"status": "ignored", "reason": "unsupported_event"}
 
         metadata = data.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            metadata = {}
         telegram_id = metadata.get("telegram_id")
         user_id = metadata.get("user_id")
         plan_type = metadata.get("type")
-        if not telegram_id or not user_id or plan_type not in {"semester", "session"}:
+        if not user_id or plan_type not in {"semester", "session"}:
             return {"status": "ignored", "reason": "incomplete_metadata"}
 
         channel = metadata.get("channel") or (
@@ -229,56 +290,69 @@ class PaymentService:
         )
         expected_amount = 50000 if plan_type == "semester" else 100000
         amount = data.get("amount")
-        if amount is not None and int(amount) != expected_amount:
+        try:
+            if amount is not None and int(amount) != expected_amount:
+                return {"status": "ignored", "reason": "amount_mismatch"}
+        except (TypeError, ValueError):
             return {"status": "ignored", "reason": "amount_mismatch"}
         if data.get("currency") and data.get("currency") != "NGN":
             return {"status": "ignored", "reason": "currency_mismatch"}
         if data.get("status") and data.get("status") != "success":
             return {"status": "ignored", "reason": "transaction_not_successful"}
 
-        # Paystack can retry webhook delivery. Avoid extending the same payment
-        # repeatedly when the same reference is delivered more than once.
+        # Paystack retries deliveries. Claim the reference atomically so concurrent or
+        # repeated deliveries of the same payment can only be applied once.
         reference = data.get("reference")
-        if reference:
-            from redis_config import red
-
-            if await red.get(f"paystack:processed:{reference}"):
+        claim_key = f"paystack:processed:{reference}" if reference else None
+        if claim_key:
+            claimed = await red.set(claim_key, "1", nx=True, ex=60 * 60 * 24 * 365)
+            if not claimed:
                 return {"status": "already_processed"}
 
-        current_time = datetime.now()
-        expiry_date = current_time + (
-            timedelta(weeks=16) if plan_type == "semester" else timedelta(weeks=24)
-        )
-        user = await self.get_user_by_telegram_id(str(telegram_id), session)
-        if user is None or user.user_id != user_id:
-            return {"status": "ignored", "reason": "user_not_found_or_mismatch"}
+        try:
+            # The metadata is covered by the verified signature, so the portal account it
+            # names is trusted. Sync every channel row of that account.
+            related_result = await session.execute(
+                select(User).where(User.user_id == user_id)
+            )
+            related_users = related_result.scalars().all()
+            if not related_users:
+                # Money was taken but we can't match it: keep it for manual reconciliation
+                # instead of silently dropping it.
+                print(f"UNMATCHED PAYSTACK PAYMENT: {reference} user_id={user_id}", flush=True)
+                await red.rpush(
+                    "paystack:unmatched",
+                    json.dumps({"reference": reference, "metadata": metadata}),
+                )
+                return {"status": "ignored", "reason": "user_not_found"}
 
-        # A portal account can have one Telegram row and one or more WhatsApp
-        # rows. Keep the subscription fields synchronized across all channel IDs.
-        related_result = await session.execute(
-            select(User).where(User.user_id == user_id)
-        )
-        related_users = related_result.scalars().all()
-        for related_user in related_users:
-            related_user.is_paid = True
-            related_user.expiry = expiry_date
-            related_user.level = int(metadata.get("level") or related_user.level)
-        await session.commit()
-        paid_ttl = int(
-            (timedelta(weeks=16 if plan_type == "semester" else 24)).total_seconds()
-        )
-        await save_payment(user_id=user_id, truth_value="truth", ttl_seconds=paid_ttl)
-        if reference:
-            from redis_config import red
-
-            await red.set(f"paystack:processed:{reference}", "1", ex=60 * 60 * 24 * 365)
+            today = date.today()
+            base_date = today
+            for related_user in related_users:
+                exp = _as_date(related_user.expiry)
+                if related_user.is_paid and exp is not None and exp > base_date:
+                    base_date = exp  # paying early extends, instead of discarding, time left
+            weeks = 16 if plan_type == "semester" else 24
+            expiry_date = base_date + timedelta(weeks=weeks)
+            for related_user in related_users:
+                related_user.is_paid = True
+                related_user.expiry = expiry_date
+                try:
+                    related_user.level = int(metadata.get("level") or related_user.level)
+                except (TypeError, ValueError):
+                    pass
+            await session.commit()
+            paid_ttl = max((expiry_date - today).days, 1) * 24 * 60 * 60
+            await save_payment(user_id=user_id, truth_value="truth", ttl_seconds=paid_ttl)
+        except Exception:
+            if claim_key:
+                await red.delete(claim_key)  # let Paystack's retry try again
+            raise
 
         if channel == "whatsapp":
-            phone = metadata.get("whatsapp_id") or str(telegram_id).removeprefix("wa:")
-            gateway_url = (
-                __import__("os").getenv("WHATSAPP_GATEWAY_URL", "").rstrip("/")
-            )
-            gateway_token = __import__("os").getenv("WHATSAPP_GATEWAY_TOKEN", "")
+            phone = metadata.get("whatsapp_id") or str(telegram_id or "").removeprefix("wa:")
+            gateway_url = os.getenv("WHATSAPP_GATEWAY_URL", "").rstrip("/")
+            gateway_token = os.getenv("WHATSAPP_GATEWAY_TOKEN", "")
             if phone and gateway_url and gateway_token:
                 try:
                     async with httpx.AsyncClient(timeout=20) as client:
@@ -292,7 +366,7 @@ class PaymentService:
                         )
                 except Exception as exc:
                     print(f"WhatsApp payment notification failed: {exc}", flush=True)
-        else:
+        elif telegram_id:
             try:
                 await bot.send_message(
                     chat_id=str(telegram_id),
@@ -303,7 +377,19 @@ class PaymentService:
         return {"status": "success", "channel": channel}
 
     async def get_user(self, user_id: str, session: AsyncSession):
-        statement = select(User).where(user_id == User.user_id)
+        """One portal account can have a Telegram/unlinked row plus WhatsApp rows.
+
+        Always prefer the (at most one, see uq_users_user_id_non_whatsapp) non-WhatsApp row
+        so callers get a deterministic row instead of an arbitrary one.
+        """
+        statement = (
+            select(User)
+            .where(user_id == User.user_id)
+            .order_by(
+                case((User.telegram_id.like("wa:%"), 1), else_=0),
+                User.telegram_id,
+            )
+        )
         result = await session.execute(statement=statement)
         user = result.scalars().first()
         return user
@@ -328,6 +414,8 @@ class PaymentService:
         return {"Update": "Successful"}
 
     async def get_user_by_telegram_id(self, telegram_id: str, session: AsyncSession):
+        if telegram_id is None:
+            return None  # `== None` would match an arbitrary row with a NULL telegram_id
         result = await session.execute(
             select(User).where(telegram_id == User.telegram_id)
         )
@@ -337,22 +425,20 @@ class PaymentService:
         self, user_id: str, telegram_id: str, session: AsyncSession
     ):
         """Check the shared portal account subscription across channel records."""
-        current_user = await self.get_user_by_telegram_id(
-            telegram_id=telegram_id, session=session
-        )
-        if current_user is None or current_user.user_id != user_id:
-            raise HTTPException(status_code=404, detail="User not found")
-
         result = await session.execute(select(User).where(User.user_id == user_id))
         related_users = result.scalars().all()
-        today = datetime.now().date()
+        if not related_users:
+            raise HTTPException(status_code=404, detail="User not found")
+        today = date.today()
         active_users = [
             item
             for item in related_users
-            if item.is_paid and item.expiry is not None and today <= item.expiry
+            if item.is_paid
+            and item.expiry is not None
+            and today <= _as_date(item.expiry)
         ]
         if active_users:
-            latest_expiry = max(item.expiry for item in active_users)
+            latest_expiry = max(_as_date(item.expiry) for item in active_users)
             for item in related_users:
                 item.is_paid = True
                 item.expiry = latest_expiry
@@ -369,9 +455,9 @@ class PaymentService:
             item.is_paid = False
         await session.commit()
         await save_payment(user_id=user_id, truth_value="false")
-        # This method is used by the Telegram payment flow. Never try to send a
-        # WhatsApp namespaced ID to Telegram's Bot API.
-        if not str(telegram_id).startswith("wa:"):
+        # Telegram payment flow only: never send a WhatsApp-namespaced (or missing) ID
+        # to Telegram's Bot API.
+        if telegram_id and not str(telegram_id).startswith("wa:"):
             try:
                 await bot.send_message(
                     chat_id=str(telegram_id),
