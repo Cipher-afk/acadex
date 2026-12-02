@@ -12,7 +12,7 @@ from sqlalchemy import Index
 from datetime import date
 import sqlalchemy.dialects.postgresql as pg
 from typing import Optional, List
-from uuid import uuid4
+from uuid import uuid4,UUID
 
 
 class User(SQLModel, table=True):
@@ -29,9 +29,8 @@ class User(SQLModel, table=True):
     )
     # Stored as text: migration 64322d78c780 converts this column to VARCHAR, and a
     # str value binds correctly against either a VARCHAR or a UUID column.
-    user_uid: str = Field(
-        default_factory=lambda: str(uuid4()),
-        sa_column=Column(pg.VARCHAR, nullable=False, primary_key=True),
+    user_uid: UUID = Field(
+        sa_column=Column(pg.UUID, nullable=False, primary_key=True),
     )
     telegram_id: str|None = Field(
         sa_column=Column(pg.VARCHAR, nullable=True, unique=True, server_default=None)
