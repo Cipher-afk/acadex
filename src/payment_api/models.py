@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel,ConfigDict
 from typing import List
 from .db_models import User,Level,GradePointAverage,Course
 
@@ -20,12 +20,14 @@ class MarketerModel(BaseModel):
     password: str
 
 class UserResponseModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     username:str
     university:str
     is_paid:bool
     referrer:str
 
 class MarketerResponseModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     username:str
     university:str
     referred_users:List[User]
