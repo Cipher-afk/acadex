@@ -764,8 +764,7 @@ async def finalize_login(phone: str, state: dict[str, Any]):
     subscribed = await refresh_whatsapp_subscription(phone, username)
     await send_text(phone, "Credentials Saved ✅ Pick a service to continue.")
     await show_menu(phone)
-    if not subscribed:
-        await prompt_subscription_plan(phone, username)
+
 
 
 async def process_incoming(phone: str, text: str):
@@ -1013,7 +1012,7 @@ async def process_incoming(phone: str, text: str):
         state["username"] = username
         state["step"] = "password"
         await state_set(phone, state)
-        await send_text(phone, "Enter your university portal password.")
+        await send_text(phone, "Enter your university portal password.\n\n🔒 After sending it,it is advised that you please delete your password message from this chat.")
         return
     if step == "password":
         # Encrypted at rest: the flow state lives in Redis for up to 2 hours.
@@ -1116,7 +1115,7 @@ async def process_incoming(phone: str, text: str):
         prompts = {
             "edit_university": "Send 1 for Federal University Otuoke (FUO) or 2 for Rivers State University (RSU).",
             "edit_username": "Enter your university portal username.",
-            "edit_password": "Enter your university portal password.",
+            "edit_password": "Enter your university portal password.\n\n🔒 After sending it,it is advised that you please delete your password message from this chat.",
             "edit_level": "Enter your current level using numbers only (for example, 100).",
         }
         await send_text(phone, prompts[picked])

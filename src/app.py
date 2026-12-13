@@ -1,7 +1,7 @@
 from aiogram import Dispatcher, Bot, Router, F
 from aiogram.exceptions import TelegramNetworkError, TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import Message, FSInputFile, CallbackQuery
+from aiogram.types import Message, FSInputFile,BufferedInputFile, CallbackQuery
 from config import settings
 from aiogram.fsm.state import State, StatesGroup, default_state
 from aiogram.fsm.context import FSMContext
@@ -417,17 +417,27 @@ async def handle_admin_services(callback:CallbackQuery):
     text = ""
     if service == "get_all_users":
         all_users = await payment_service.get_all_users()
+        lines = []
         for user in all_users:
-            user_text = f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"} has {"subscribed" if user.is_paid else "not subscribed"}\n\n"
-            text+=user_text
-        await message.answer(text)
+            referrer = user.referrer if user.referrer is not None else "no one"
+            status = "subscribed" if user.is_paid else "not subscribed"
+            lines.append(f"{user.user_id} from {user.university}, referred by {referrer}, {status}")
+        await message.answer(f"Total users on Acadex: {len(lines)}")
+        if lines:
+            text = "\n\n".join(lines)
+            file_ = BufferedInputFile(text.encode("utf-8"), filename="All_Acadex_Users.txt")
+            await message.answer_document(file_)
 
     elif service == "get_paid_users":
         paid_users = await payment_service.get_all_subscribed_users() 
+        lines = []
         for user in paid_users:
-            user_text = f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}\n\n"
-            text+=user_text
-        await message.answer(text)
+            lines.append(f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}")
+        await message.answer(f"Total paid users on Acadex: {len(lines)}")
+        if lines:
+            text = "\n\n".join(lines)
+            file_ = BufferedInputFile(text.encode("utf-8"), filename="Paid_Acadex_Users.txt")
+            await message.answer_document(file_)
 
     else:
         await message.text("Service not fully done yer")
