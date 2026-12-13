@@ -386,7 +386,7 @@ async def get_services(message: Message):
     )
     await generate_payment_link(telegram_username=telegram_username, message=message)
 
-@router.message(Command('/adminServices'))
+@router.message(Command('adminServices'))
 async def get_all_users(message:Message,state:FSMContext):
     telegram_id = message.chat.id
     if telegram_id != settings.ADMINS_TELEGRAM_ID:
@@ -400,11 +400,12 @@ async def verify_admin_identity(message:Message):
     password = message.text
     async with get_session_ctx() as session:
         admin = await payment_service.get_user_by_telegram_id(telegram_id=telegram_id,session=session)
-    admin_password = await resolve_portal_password(password=admin.password)
+    admin_password = await resolve_portal_password(admin.password)
     if password != admin_password:
         await message.text('Password is incorrect\nAre you sure you\'re an admin 👁🙂')
         return
     admin_service_btns = await admin_services_buttons()
+    await message.delete()
     await message.answer('Access the admin services below',reply_markup=admin_service_btns)
 
 @router.callback_query(F.data.startswith('admin:'))
