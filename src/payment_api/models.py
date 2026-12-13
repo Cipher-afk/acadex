@@ -1,4 +1,6 @@
 from pydantic import BaseModel
+from typing import List
+from db_models import User,Level,GradePointAverage,Course
 
 
 class InitPayment(BaseModel):
@@ -16,3 +18,36 @@ class MarketerModel(BaseModel):
     username: str
     university: str
     password: str
+
+class UserResponseModel(BaseModel):
+    username:str
+    university:str
+    is_paid:bool
+    referrer:str
+
+class MarketerResponseModel(BaseModel):
+    username:str
+    university:str
+    referred_users:List[User]
+
+class StudentInputModel(BaseModel):
+    student_name:str
+    matric_number:str
+    email:str
+    phone_number:str
+    university_name:str
+    faculty_name:str
+    department_name:str
+    state_of_origin:str
+
+class CourseInputModel(BaseModel):
+    course_name:str
+    course_description:str
+    credit_unit:int
+
+class StudentDataResponseModel(StudentInputModel):
+    levels:List["Level"]
+    courses:List["Course"]
+    grade_points:List["GradePointAverage"]
+
+

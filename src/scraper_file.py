@@ -52,6 +52,7 @@ BASE_DIR = _JobDir()
 UNIVERSITIES_PERMITTED = {
     "FUO": "https://ecampus.fuotuoke.edu.ng/ecampus/login.html",
     "RSU": "https://ecampus.rsu.edu.ng/ecampus/login.html",
+    "UNIPORT":"https://ups.uniport.edu.ng/auth/login"
 }
 
 

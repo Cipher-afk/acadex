@@ -5,10 +5,40 @@ from tasks import future_sessions
 import asyncio
 from cryptography.fernet import Fernet
 from config import settings
+from pathlib import Path
+
+
+_APP_DIR = Path(__file__).resolve().parent
+
+# Every scrape gets its own private folder for screenshots/PDFs/downloads so two users
+# running at the same time can never overwrite, delete or receive each other's files.
+# BASE_DIR stays a drop-in replacement: `Path(BASE_DIR, "biodata.pdf")` is unchanged at
+# every call site, it just resolves to the running job's folder.
+_job_dir_var: contextvars.ContextVar = contextvars.ContextVar(
+    "acadex_job_dir", default=None
+)
+
+
+class _JobDir(os.PathLike):
+    def __fspath__(self) -> str:
+        return str(_job_dir_var.get() or _APP_DIR)
+
+    def __str__(self) -> str:
+        return self.__fspath__()
+
+    def __truediv__(self, other):
+        return Path(self.__fspath__()) / other
+
+
+BASE_DIR = _JobDir()
 
 context = CryptContext(["argon2"])
 fernet = Fernet(settings.FERNET_KEY.encode())
-
+UNIVERSITIES_PERMITTED = {
+    "FUO": "https://ecampus.fuotuoke.edu.ng/ecampus/login.html",
+    "RSU": "https://ecampus.rsu.edu.ng/ecampus/login.html",
+    "UNIPORT":"https://ups.uniport.edu.ng/auth/login"
+}
 
 async def encrypt_portal_password(password: str):
     return fernet.encrypt(password.encode()).decode()

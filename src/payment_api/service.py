@@ -1,8 +1,8 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
-from sqlmodel import select
+from sqlmodel import select,asc
 from .db_models import User, Marketer
-from .models import InitPayment, MarketerModel
+from .models import InitPayment, MarketerModel,UserResponseModel,MarketerResponseModel
 from config import settings
 import hmac, hashlib, json, os, re
 from sqlalchemy import case
@@ -16,6 +16,7 @@ from typing import List
 import httpx
 from buttons import ButtonInfoDict, build_payment_buttons
 from typing import TypedDict
+
 
 PAYSTACK_SECRET = settings.PAYMENT_SECRET_KEY
 bot = Bot(token=settings.BOT_TOKEN)
@@ -182,6 +183,35 @@ class PaymentService:
             result = await session.execute(statement=statement)
             marketer = result.scalars().first()
             return marketer
+
+    async def get_all_users(self):
+        async with get_session_ctx() as session:
+            statement = select(User)
+            results = await session.execute(statement=statement)
+            users = results.scalars().all()
+            model_validated_users = (UserResponseModel.model_validate(user) for user in users)
+            return model_validated_users
+
+    async def get_all_subscribed_users(self):
+        async with get_session_ctx() as session:
+            statement = select(User).where(User.is_paid == True)
+            results = await session.execute(statement=statement)
+            subscribed_users = results.scalars().all()
+            model_validated_users = (UserResponseModel.model_validate(user) for user in subscribed_users)
+            return model_validated_users
+
+    async def get_all_marketers(self):
+        async with get_session_ctx() as session:
+            statement = select(Marketer)
+            results = await session.execute(statement=statement)
+            marketers = results.scalars().all()
+            model_validated_marketers = (MarketerResponseModel.model_validate(marketer) for marketer in marketers)
+            return model_validated_marketers
+
+    async def get_highest_referrer(self):
+        marketers = await self.get_all_marketers()
+        pass
+
 
     async def is_marketer_password(self, marketer: Marketer, password: str):
         hashed_password = marketer.password
@@ -466,3 +496,73 @@ class PaymentService:
             except Exception as exc:
                 print(f"Telegram expiry notification failed: {exc}", flush=True)
         return True
+
+
+class UserService():
+    async def add_university(self):
+        pass
+
+    async def add_faculty(self):
+        pass
+
+    async def create_grades(self):
+        pass
+
+    async def create_semester(self):
+        pass
+
+    async def add_department(self):
+        pass
+
+    async def store_user_data(self):
+        pass
+
+    async def store_course_data(self):
+        pass
+
+    async def update_user_data(self):
+        pass
+
+    async def update_course_data(self):
+        pass
+
+    async def store_grade_point(self):
+        pass
+
+    async def filter_users_by_university(self):
+        pass
+
+    async def filter_users_by_faculty(self):
+        pass
+
+    async def filter_user_by_department(self):
+        pass
+
+    async def filter_user_by_university_faculty(self):
+        pass
+
+    async def filter_user_by_university_department(self):
+        pass
+
+    async def filter_users_by_highest_cgpa(self):
+        pass
+
+    async def filter_users_by_lowest_gpa(self):
+        pass
+    
+    async def get_user_courses(self):
+        pass
+
+    async def filter_courses_by_grade(self):
+        pass
+
+    async def filter_courses_by_highest_gpa(self):
+        pass
+
+    async def get_university_with_top_students(self):
+        pass
+
+    async def get_univeristy_department_with_top_students(self):
+        pass
+    
+

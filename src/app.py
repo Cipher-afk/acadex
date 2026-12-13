@@ -25,6 +25,7 @@ from buttons import (
     edit_login_buttons,
     confirm_edit_more_buttons,
     get_edit_university_buttons,
+    admin_services_buttons
 )
 from payment_api.service import PaymentService
 from payment_api.models import MarketerModel, InitPayment
@@ -46,6 +47,7 @@ access_buttons = get_access_buttons()
 marketer_login_button = create_button("Login", "marketer_login")
 marketer_signup_button = create_button("Signup", "signup:marketer")
 edit_university_buttons = get_edit_university_buttons()
+_resolve_portal_password = resolve_portal_password
 
 
 async def send_confirm_edit_more_message(message: Message):
@@ -55,13 +57,10 @@ async def send_confirm_edit_more_message(message: Message):
     )
 
 
-_resolve_portal_password = resolve_portal_password
-
-
 async def generate_payment_link(
     telegram_username: str, message: Message, user_id: str | None = None
 ):
-    data = await get_userinfo(telegram_username)
+    data = await get_userinfo(telegram_username) #Telegram username is the same as telegram id which is a unique id given to a telegram account
     telegram_id = message.chat.id
     try:
         level = data["level"]
@@ -69,7 +68,7 @@ async def generate_payment_link(
         referrer = data["referrer"]
     except KeyError as e:
         print(e)
-        await message.answer("Please login before downlaoding")
+        await message.answer("Please login before downlaoding") #Thus checks if the user's record is stored in redis by checking if the jeys are there
         return False
     if not await payment_verified(
         user_id=user_id,
@@ -93,9 +92,9 @@ async def verify_user_for_service(callback: CallbackQuery):
         telegram_user = await payment_service.get_user_by_telegram_id(
             telegram_id=telegram_username, session=session
         )
-    if telegram_user is None and data.get("username") and data.get("password"):
-        # Verified session on a chat that owns no row (e.g. the account is linked to another
-        # Telegram): use the account's row read-only. Nothing in the DB is changed.
+    if telegram_user is None and data.get("username") and data.get("password"): 
+        #This first checks if the telegram id is not linked to a user
+        #If it is not it proceeds to check if the user has an account based on the username(firstname.lastname)
         async with get_session_ctx() as session:
             telegram_user = await payment_service.get_user(
                 user_id=data["username"], session=session
@@ -159,6 +158,7 @@ async def verify_user_for_service(callback: CallbackQuery):
             chat_id=settings.ADMINS_TELEGRAM_ID,
             text=f"{username} with level {level} and from {university} just attempted to use {callback_data}",
         )
+        #This sends me a message telling me if a person uses a service
     except Exception as e:
         print(f"Admin notification failed: {e}", flush=True)
     await message.answer("Working....")
@@ -306,6 +306,9 @@ class EditUserinfoState(StatesGroup):
     university: str = State()
     level = State()
 
+class AdminPasswordState(StatesGroup):
+    password:str = State()
+
 
 @router.message(Command("start"))
 async def start_command(message: Message):
@@ -383,6 +386,56 @@ async def get_services(message: Message):
     )
     await generate_payment_link(telegram_username=telegram_username, message=message)
 
+@router.message(Command('/adminServices'))
+async def get_all_users(message:Message,state:FSMContext):
+    telegram_id = message.chat.id
+    if telegram_id != settings.ADMINS_TELEGRAM_ID:
+        await message.answer("Only the admin can use this service 🙂")
+    await message.answer('Please enter your password to verify that you are an admin 👁')
+    await state.set_state(AdminPasswordState.password)
+
+@router.message(AdminPasswordState.password)
+async def verify_admin_identity(message:Message):
+    telegram_id = str(message.chat.id)
+    password = message.text
+    async with get_session_ctx() as session:
+        admin = await payment_service.get_user_by_telegram_id(telegram_id=telegram_id,session=session)
+    admin_password = await resolve_portal_password(password=admin.password)
+    if password != admin_password:
+        await message.text('Password is incorrect\nAre you sure you\'re an admin 👁🙂')
+        return
+    admin_service_btns = await admin_services_buttons()
+    await message.answer('Access the admin services below',reply_markup=admin_service_btns)
+
+@router.callback_query(F.data.startswith('admin:'))
+async def handle_admin_services(callback:CallbackQuery):
+    await callback.answer()
+    message = callback.message
+    data = callback.data
+    service = data.split(":")[1]
+    text = ""
+    if service == "get_all_users":
+        all_users = await payment_service.get_all_users()
+        for user in all_users:
+            user_text = f"{user.username} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"} has {"subscribed" if user.is_paid else "not subscribed"}\n\n"
+            text+=user_text
+        await message.answer(text)
+
+    elif service == "get_paid_users":
+        paid_users = await payment_service.get_all_subscribed_users() 
+        for user in paid_users:
+            user_text = f"{user.username} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}\n\n"
+            text+=user_text
+        await message.answer(text)
+
+    else:
+        await message.text("Service not fully done yer")
+
+    # elif service == "get_all_marketers":
+    #     marketers = await payment_service.get_all_marketers()
+    #     for marketer in marketers:
+    #         marketer_text = f"{marketer.username}"
+
 
 @router.message(Command("marketerApplication"))
 async def apply_for_a_marketer(message: Message, state: FSMContext):
@@ -391,7 +444,6 @@ async def apply_for_a_marketer(message: Message, state: FSMContext):
         reply_markup=access_buttons,
     )
     await state.set_state(AdminCodeState.admin_code)
-
 
 @router.message(AdminCodeState.admin_code)
 async def verify_admin_code(message: Message):

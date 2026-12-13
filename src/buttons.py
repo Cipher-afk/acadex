@@ -125,3 +125,33 @@ async def confirm_edit_more_buttons():
     ]
     confirm_edit_more_buttons = await build_payment_buttons(confirm_edit_more_info)
     return confirm_edit_more_buttons
+
+async def admin_services_buttons():
+    button_info:List[ButtonInfoDict] = [
+        {
+            "button_name":"Get All Users",
+            "button_callback":"admin:get_all_users"
+        },
+        {
+            "button_name":"Get All Paid Users",
+            "button_callback":"admin:get_paid_users"
+        },
+        {
+            "button_name":"Get All Marketers",
+            "button_callback":"admin:get_all_marketers"
+        },
+        {
+            "button_name":"Get Highest Referrer",
+            "button_callback":"admin:get_highest_referer"
+        },
+        {
+            "button_name":"Get Profitable Referrer",
+            "button_callback":"admin:get_profitable_referer"
+        },
+        {
+            "button_name":"Get University With Highest Users",
+            "button_callback":"admin:get_users_university"
+        }
+    ]
+    admin_service_btns = await build_payment_buttons(button_infos=button_info)
+    return admin_service_btns
