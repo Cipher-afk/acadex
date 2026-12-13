@@ -6,6 +6,8 @@ import asyncio
 from cryptography.fernet import Fernet
 from config import settings
 from pathlib import Path
+import os
+import contextvars
 
 
 _APP_DIR = Path(__file__).resolve().parent
