@@ -85,7 +85,7 @@ class Faculty(SQLModel,table=True):
 
 class Department(SQLModel,table=True):
     __tablename__ = "department"
-    department_id:UUID = Relationship(back_populates="university",sa_relationship_kwargs={"lazy":"selectin"})
+    department_id:UUID = Field(default_factory=uuid4,sa_column=Column(pg.UUID,nullable=False,primary_key=True))
     department_name:str
     university_id:UUID = Field(foreign_key="university.university_id")
     faculty_id:UUID = Field(foreign_key="faculty.faculty_id")
