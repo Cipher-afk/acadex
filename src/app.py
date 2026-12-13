@@ -418,14 +418,14 @@ async def handle_admin_services(callback:CallbackQuery):
     if service == "get_all_users":
         all_users = await payment_service.get_all_users()
         for user in all_users:
-            user_text = f"{user.username} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"} has {"subscribed" if user.is_paid else "not subscribed"}\n\n"
+            user_text = f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"} has {"subscribed" if user.is_paid else "not subscribed"}\n\n"
             text+=user_text
         await message.answer(text)
 
     elif service == "get_paid_users":
         paid_users = await payment_service.get_all_subscribed_users() 
         for user in paid_users:
-            user_text = f"{user.username} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}\n\n"
+            user_text = f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}\n\n"
             text+=user_text
         await message.answer(text)
 
