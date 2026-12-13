@@ -105,9 +105,9 @@ class Student(SQLModel,table=True):
     university:"University" = Relationship(back_populates="students",sa_relationship_kwargs={"lazy":"selectin"})
     faculty:"Faculty" = Relationship(back_populates="students",sa_relationship_kwargs={"lazy":"selectin"})
     department:"Department" = Relationship(back_populates="students",sa_relationship_kwargs={"lazy":"selectin"})
-    levels:List["Level"] = Relationship(back_populates="student",sa_relationship_kargs={"lazy":"selectin"})
-    courses:List["Course"] = Relationship(back_populates="student",sa_relationship_kargs={"lazy":"selectin"})
-    grade_points:List["GradePointAverage"] = Relationship(back_populates="student",sa_relationship_kargs={"lazy":"selectin"})
+    levels:List["Level"] = Relationship(back_populates="student",sa_relationship_kwargs={"lazy":"selectin"})
+    courses:List["Course"] = Relationship(back_populates="student",sa_relationship_kwargs={"lazy":"selectin"})
+    grade_points:List["GradePointAverage"] = Relationship(back_populates="student",sa_relationship_kwargs={"lazy":"selectin"})
 
 class Level(SQLModel,table=True):
     __tablename__ = "level"
