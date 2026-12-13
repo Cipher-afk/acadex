@@ -21,15 +21,15 @@ class MarketerModel(BaseModel):
 
 class UserResponseModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    username:str
-    university:str
+    user_id:str
+    university:str|None
     is_paid:bool
-    referrer:str
+    referrer:str|None
 
 class MarketerResponseModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     username:str
-    university:str
+    university:str|None
     referred_users:List[User]
 
 class StudentInputModel(BaseModel):
