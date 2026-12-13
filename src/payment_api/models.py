@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 from typing import List
-from db_models import User,Level,GradePointAverage,Course
+from .db_models import User,Level,GradePointAverage,Course
 
 
 class InitPayment(BaseModel):
