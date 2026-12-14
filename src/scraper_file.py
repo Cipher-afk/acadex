@@ -52,7 +52,7 @@ BASE_DIR = _JobDir()
 UNIVERSITIES_PERMITTED = {
     "FUO": "https://ecampus.fuotuoke.edu.ng/ecampus/login.html",
     "RSU": "https://ecampus.rsu.edu.ng/ecampus/login.html",
-    "UNIPORT":"https://ups.uniport.edu.ng/auth/login"
+    "UNIPORT": "https://ups.uniport.edu.ng/auth/login",
 }
 
 
@@ -1223,11 +1223,11 @@ async def main(
     bot: Bot,
 ):
     async with _scrape_slot(message), _job_workspace(message) as job:
-        if university == "FUO":
-            await message.answer(
-                "Acadex has been paused in this university due to review from the univeristy bodies\nWe're very sorry for the incovenience 😞💔"
-            )
-            return
+        # if university == "FUO":
+        #     await message.answer(
+        #         "Acadex has been paused in this university due to review from the univeristy bodies\nWe're very sorry for the incovenience 😞💔"
+        #     )
+        #     return
         await message.answer("Scrape started")
         await message.answer("Loading...")
         context, page = await _open_page(job)

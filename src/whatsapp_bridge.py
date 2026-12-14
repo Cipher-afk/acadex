@@ -23,7 +23,11 @@ from pydantic import BaseModel
 
 from config import settings
 from redis_config import red, save_userinfo, get_userinfo, get_payment, save_payment
-from utils import encrypt_portal_password, decrypt_portal_password, resolve_portal_password
+from utils import (
+    encrypt_portal_password,
+    decrypt_portal_password,
+    resolve_portal_password,
+)
 from payment_api.database_config import get_session_ctx
 from payment_api.models import InitPayment, MarketerModel
 from payment_api.service import PaymentService
@@ -508,7 +512,8 @@ async def launch_scraper(phone: str, action: str):
 
         if not (username and university and password):
             await safe_send_text(
-                phone, "Your saved login is incomplete. Please connect your account again."
+                phone,
+                "Your saved login is incomplete. Please connect your account again.",
             )
             return
 
@@ -524,12 +529,12 @@ async def launch_scraper(phone: str, action: str):
         await notify_admin(
             f"{username} with level {level} and from {university} just attempted to use {action} (WhatsApp)"
         )
-        if university == "FUO":
-            await safe_send_text(
-                phone,
-                "Acadex has been paused in this university due to review from the univeristy bodies\nWe're very sorry for the incovenience 😞💔",
-            )
-            return
+        # if university == "FUO":
+        #     await safe_send_text(
+        #         phone,
+        #         "Acadex has been paused in this university due to review from the univeristy bodies\nWe're very sorry for the incovenience 😞💔",
+        #     )
+        #     return
         await safe_send_text(phone, "Working....")
         await safe_send_text(
             phone, "⏳ Acadex is starting your request. This may take a few minutes."
@@ -724,10 +729,14 @@ async def finalize_login(phone: str, state: dict[str, Any]):
     level = state["level"]
     encrypted_password = state["password"]
     referrer_value = state.get("referrer")
-    referrer_value = None if referrer_value in (None, "", "none", "None", "NONE") else referrer_value
-    if referrer_value and await payment_service.get_marketer_by_username(
-        username=referrer_value
-    ) is None:
+    referrer_value = (
+        None if referrer_value in (None, "", "none", "None", "NONE") else referrer_value
+    )
+    if (
+        referrer_value
+        and await payment_service.get_marketer_by_username(username=referrer_value)
+        is None
+    ):
         # users.referrer is a foreign key: an unknown marketer name would crash the insert.
         referrer_value = None
     await save_userinfo(
@@ -764,7 +773,6 @@ async def finalize_login(phone: str, state: dict[str, Any]):
     subscribed = await refresh_whatsapp_subscription(phone, username)
     await send_text(phone, "Credentials Saved ✅ Pick a service to continue.")
     await show_menu(phone)
-
 
 
 async def process_incoming(phone: str, text: str):
@@ -1000,7 +1008,8 @@ async def process_incoming(phone: str, text: str):
                 # This number already owns the account: no password needed.
                 await state_clear(phone)
                 await send_text(
-                    phone, "You are already logged in. Continue by using Acadex services."
+                    phone,
+                    "You are already logged in. Continue by using Acadex services.",
                 )
                 await show_menu(phone)
                 return
@@ -1012,7 +1021,10 @@ async def process_incoming(phone: str, text: str):
         state["username"] = username
         state["step"] = "password"
         await state_set(phone, state)
-        await send_text(phone, "Enter your university portal password.\n\n🔒 After sending it,it is advised that you please delete your password message from this chat.")
+        await send_text(
+            phone,
+            "Enter your university portal password.\n\n🔒 After sending it,it is advised that you please delete your password message from this chat.",
+        )
         return
     if step == "password":
         # Encrypted at rest: the flow state lives in Redis for up to 2 hours.
@@ -1026,7 +1038,8 @@ async def process_incoming(phone: str, text: str):
             if saved is None or not saved.password:
                 await state_clear(phone)
                 await send_text(
-                    phone, "That account can't be verified right now. Send LOGIN to try again."
+                    phone,
+                    "That account can't be verified right now. Send LOGIN to try again.",
                 )
                 return
             stored_password = await resolve_portal_password(saved.password)
@@ -1045,7 +1058,9 @@ async def process_incoming(phone: str, text: str):
                 referrer=saved.referrer if saved.referrer is not None else "none",
             )
             await state_clear(phone)
-            await send_text(phone, "Verified ✅ You can now continue with Acadex services.")
+            await send_text(
+                phone, "Verified ✅ You can now continue with Acadex services."
+            )
             await show_menu(phone)
             return
         async with get_session_ctx() as session:
@@ -1083,7 +1098,8 @@ async def process_incoming(phone: str, text: str):
             )
             return
         if any(
-            key not in state for key in ("university", "username", "password", "referrer")
+            key not in state
+            for key in ("university", "username", "password", "referrer")
         ):
             await state_clear(phone)
             await send_text(phone, "Your setup session expired. Let's start again.")
@@ -1097,11 +1113,17 @@ async def process_incoming(phone: str, text: str):
     if step == "confirm_details":
         choice = lower.replace(" ", "_")
         options = {
-            "1": "confirm", "confirm": "confirm", "confirmed": "confirm",
-            "2": "edit_university", "edit_university": "edit_university",
-            "3": "edit_username", "edit_username": "edit_username",
-            "4": "edit_password", "edit_password": "edit_password",
-            "5": "edit_level", "edit_level": "edit_level",
+            "1": "confirm",
+            "confirm": "confirm",
+            "confirmed": "confirm",
+            "2": "edit_university",
+            "edit_university": "edit_university",
+            "3": "edit_username",
+            "edit_username": "edit_username",
+            "4": "edit_password",
+            "edit_password": "edit_password",
+            "5": "edit_level",
+            "edit_level": "edit_level",
         }
         picked = options.get(choice)
         if picked is None:
@@ -1137,7 +1159,9 @@ async def process_incoming(phone: str, text: str):
             state["password"] = await encrypt_portal_password(clean)
         else:
             if not clean.isdigit():
-                await send_text(phone, "Please enter your level as a number only (e.g. 100).")
+                await send_text(
+                    phone, "Please enter your level as a number only (e.g. 100)."
+                )
                 return
             state["level"] = clean
         state["step"] = "confirm_details"
