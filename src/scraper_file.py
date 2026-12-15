@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 from buttons import build_check_buttons
 
 _APP_DIR = Path(__file__).resolve().parent
+courses = {}
 
 # Every scrape gets its own private folder for screenshots/PDFs/downloads so two users
 # running at the same time can never overwrite, delete or receive each other's files.
@@ -900,11 +901,11 @@ async def handle_course_registration(
                 course_codes, course_descriptions
             )
         ]
-        global courses
-        courses = {
+        new_courses = {
             course_id: course_data
             for course_data, course_id in zip(course_datas, check_boxes_ids)
         }
+        courses.update(new_courses)
         courses_buttons = await build_check_buttons(courses=courses)
         selected_courses = await ask_for_wait(
             message=message,
