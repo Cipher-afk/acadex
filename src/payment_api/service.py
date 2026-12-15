@@ -12,7 +12,6 @@ from .db_models import (
     Grade,
     GradePointAverage,
     Course,
-    Se,
 )
 from .models import InitPayment, MarketerModel, UserResponseModel, MarketerResponseModel
 from config import settings
