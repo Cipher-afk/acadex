@@ -20,10 +20,11 @@ from aiogram.types import Message, FSInputFile, CallbackQuery
 from aiogram import Bot
 import os
 from tasks import scraping_tasks
-from buttons import build_payment_buttons, ButtonInfoDict
+from buttons import build_payment_buttons, ButtonInfoDict, confirm_course_registration
 from typing import List
 from utils import ask_for_wait
 from datetime import datetime, timedelta
+from buttons import build_check_buttons
 
 _APP_DIR = Path(__file__).resolve().parent
 
@@ -854,6 +855,96 @@ async def pay_fee_block(
     )
 
 
+async def handle_course_registration(
+    context: BrowserContext,
+    session_url: str,
+    message: Message,
+    bot: Bot,
+    page: Page,
+):
+    menu, page = await get_menu(
+        session_url=session_url, page=page, bot=bot, context=context, message=message
+    )
+    fee_blocked = await is_fee_blocked(page=page, bot=bot, message=message)
+    if fee_blocked:
+        return
+    await menu.get_by_text("Courses", exact=True).click()
+    print("Courses clicked")
+    await menu.get_by_text("Course Registration", exact=True).click()
+    await page.wait_for_selector("td.sorting_1", state="visible")
+    await message.answer("Course Registration Page Entered\n\nLoading Courses....")
+    tables_div = page.locator("div#tablesDiv").first
+    nav_tabs = tables_div.locator("ul.nav.nav-tabs").first
+    semester_links = await nav_tabs.locator("li.nav-item").all()
+    course_reg_wrapper = page.locator("div#course_reg_wrapper").first
+    table_body = course_reg_wrapper.locator("tbody")
+    for index, semester_link in enumerate(semester_links):
+        if index > 0 < 2:
+            await semester_link.click()
+            await asyncio.sleep(0.5)
+        else:
+            break
+        course_codes = await table_body.locator(
+            "td>span.text-uppercase"
+        ).all_text_contents()
+        course_descriptions = await table_body.locator(
+            "td>span.text-muted"
+        ).all_text_contents()
+        check_boxes = await table_body.locator(
+            "td.sorting_1>div.form-check>input.form-check-input"
+        ).all()
+        check_boxes_ids = [await box.get_attribute("id") for box in check_boxes]
+        course_datas = [
+            f"{course_code}\n\n{course_description}"
+            for course_code, course_description in zip(
+                course_codes, course_descriptions
+            )
+        ]
+        global courses
+        courses = {
+            course_id: course_data
+            for course_data, course_id in zip(course_datas, check_boxes_ids)
+        }
+        courses_buttons = await build_check_buttons(courses=courses)
+        selected_courses = await ask_for_wait(
+            message=message,
+            text={
+                f"Choose Your {"1st Semester" if index == 0 else "2nd Semester"} Courses"
+            },
+            callback_buttons=courses_buttons,
+        )
+        for selected_ids in selected_courses:
+            await table_body.locator(
+                f"div.form-check>input#{selected_ids}"
+            ).first.click()
+        await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg"))
+        await bot.send_photo(
+            chat_id=message.chat.id,
+            photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg")),
+            caption=f"{"1st Semester" if index == 0 else "2nd Semester"} Course Registration",
+        )
+
+    confirm_cancel_btns = await confirm_course_registration()
+    confirm_cancel_choice = await ask_for_wait(
+        message=message,
+        text="Please Confirm Course Registration".title(),
+        callback_buttons=confirm_cancel_btns,
+    )
+    if confirm_cancel_choice == "yes":
+        await page.locator("button#regButton").click()
+        await asyncio.sleep(2)
+        await page.screenshot(
+            full_page=True, path=Path(BASE_DIR, "course-registration")
+        )
+        await bot.send_photo(
+            chat_id=message.chat.id,
+            photo=FSInputFile(Path(BASE_DIR, "course-registration")),
+        )
+    else:
+        await message.answer("Course Registration Cancelled")
+        return
+
+
 async def login(
     context: BrowserContext,
     university: str,
@@ -1304,6 +1395,14 @@ async def main(
                     session_url=session_url,
                     message=message,
                     bot=bot,
+                )
+            elif download_info == "course_registration":
+                await handle_course_registration(
+                    context=context,
+                    session_url=session_url,
+                    message=message,
+                    bot=bot,
+                    page=page,
                 )
         except asyncio.CancelledError:
             await context.close()

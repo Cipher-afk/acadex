@@ -1,13 +1,18 @@
 from aiogram import Dispatcher, Bot, Router, F
 from aiogram.exceptions import TelegramNetworkError, TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import Message, FSInputFile,BufferedInputFile, CallbackQuery
+from aiogram.types import Message, FSInputFile, BufferedInputFile, CallbackQuery
 from config import settings
 from aiogram.fsm.state import State, StatesGroup, default_state
 from aiogram.fsm.context import FSMContext
-from utils import resolve_portal_password, encrypt_portal_password, decrypt_portal_password, ask_for_wait
+from utils import (
+    resolve_portal_password,
+    encrypt_portal_password,
+    decrypt_portal_password,
+    ask_for_wait,
+)
 from redis_config import save_userinfo, get_userinfo, get_payment, save_payment
-from scraper_file import main as scraper_main, warm_browser, shutdown_browser
+from scraper_file import main as scraper_main, warm_browser, shutdown_browser, courses
 import asyncio
 import hmac
 import httpx
@@ -25,7 +30,9 @@ from buttons import (
     edit_login_buttons,
     confirm_edit_more_buttons,
     get_edit_university_buttons,
-    admin_services_buttons
+    admin_services_buttons,
+    build_check_buttons,
+    confirm_cancel_course_chosen,
 )
 from payment_api.service import PaymentService
 from payment_api.models import MarketerModel, InitPayment
@@ -60,7 +67,9 @@ async def send_confirm_edit_more_message(message: Message):
 async def generate_payment_link(
     telegram_username: str, message: Message, user_id: str | None = None
 ):
-    data = await get_userinfo(telegram_username) #Telegram username is the same as telegram id which is a unique id given to a telegram account
+    data = await get_userinfo(
+        telegram_username
+    )  # Telegram username is the same as telegram id which is a unique id given to a telegram account
     telegram_id = message.chat.id
     try:
         level = data["level"]
@@ -68,7 +77,9 @@ async def generate_payment_link(
         referrer = data["referrer"]
     except KeyError as e:
         print(e)
-        await message.answer("Please login before downlaoding") #Thus checks if the user's record is stored in redis by checking if the jeys are there
+        await message.answer(
+            "Please login before downlaoding"
+        )  # Thus checks if the user's record is stored in redis by checking if the jeys are there
         return False
     if not await payment_verified(
         user_id=user_id,
@@ -92,9 +103,9 @@ async def verify_user_for_service(callback: CallbackQuery):
         telegram_user = await payment_service.get_user_by_telegram_id(
             telegram_id=telegram_username, session=session
         )
-    if telegram_user is None and data.get("username") and data.get("password"): 
-        #This first checks if the telegram id is not linked to a user
-        #If it is not it proceeds to check if the user has an account based on the username(firstname.lastname)
+    if telegram_user is None and data.get("username") and data.get("password"):
+        # This first checks if the telegram id is not linked to a user
+        # If it is not it proceeds to check if the user has an account based on the username(firstname.lastname)
         async with get_session_ctx() as session:
             telegram_user = await payment_service.get_user(
                 user_id=data["username"], session=session
@@ -158,7 +169,7 @@ async def verify_user_for_service(callback: CallbackQuery):
             chat_id=settings.ADMINS_TELEGRAM_ID,
             text=f"{username} with level {level} and from {university} just attempted to use {callback_data}",
         )
-        #This sends me a message telling me if a person uses a service
+        # This sends me a message telling me if a person uses a service
     except Exception as e:
         print(f"Admin notification failed: {e}", flush=True)
     await message.answer("Working....")
@@ -180,7 +191,9 @@ async def get_marketer_data(marketer: Marketer):
 async def get_marketer_info(marketer: Marketer, state: FSMContext, message: Message):
     if marketer.barred:
         await state.clear()
-        await message.answer("This marketer account is restricted. Please contact Acadex support.")
+        await message.answer(
+            "This marketer account is restricted. Please contact Acadex support."
+        )
         return
     all_users, paid_users, gain_made, amount_paid, withdraw_refresh_buttons = (
         await get_marketer_data(marketer=marketer)
@@ -306,8 +319,9 @@ class EditUserinfoState(StatesGroup):
     university: str = State()
     level = State()
 
+
 class AdminPasswordState(StatesGroup):
-    password:str = State()
+    password: str = State()
 
 
 @router.message(Command("start"))
@@ -386,30 +400,37 @@ async def get_services(message: Message):
     )
     await generate_payment_link(telegram_username=telegram_username, message=message)
 
-@router.message(Command('adminServices'))
-async def get_all_users(message:Message,state:FSMContext):
+
+@router.message(Command("adminServices"))
+async def get_all_users(message: Message, state: FSMContext):
     telegram_id = message.chat.id
     if telegram_id != settings.ADMINS_TELEGRAM_ID:
         await message.answer("Only the admin can use this service 🙂")
-    await message.answer('Please enter your password to verify that you are an admin 👁')
+    await message.answer("Please enter your password to verify that you are an admin 👁")
     await state.set_state(AdminPasswordState.password)
 
+
 @router.message(AdminPasswordState.password)
-async def verify_admin_identity(message:Message):
+async def verify_admin_identity(message: Message):
     telegram_id = str(message.chat.id)
     password = message.text
     async with get_session_ctx() as session:
-        admin = await payment_service.get_user_by_telegram_id(telegram_id=telegram_id,session=session)
+        admin = await payment_service.get_user_by_telegram_id(
+            telegram_id=telegram_id, session=session
+        )
     admin_password = await resolve_portal_password(admin.password)
     if password != admin_password:
-        await message.text('Password is incorrect\nAre you sure you\'re an admin 👁🙂')
+        await message.text("Password is incorrect\nAre you sure you're an admin 👁🙂")
         return
     admin_service_btns = await admin_services_buttons()
     await message.delete()
-    await message.answer('Access the admin services below',reply_markup=admin_service_btns)
+    await message.answer(
+        "Access the admin services below", reply_markup=admin_service_btns
+    )
 
-@router.callback_query(F.data.startswith('admin:'))
-async def handle_admin_services(callback:CallbackQuery):
+
+@router.callback_query(F.data.startswith("admin:"))
+async def handle_admin_services(callback: CallbackQuery):
     await callback.answer()
     message = callback.message
     data = callback.data
@@ -421,22 +442,30 @@ async def handle_admin_services(callback:CallbackQuery):
         for user in all_users:
             referrer = user.referrer if user.referrer is not None else "no one"
             status = "subscribed" if user.is_paid else "not subscribed"
-            lines.append(f"{user.user_id} from {user.university}, referred by {referrer}, {status}")
+            lines.append(
+                f"{user.user_id} from {user.university}, referred by {referrer}, {status}"
+            )
         await message.answer(f"Total users on Acadex: {len(lines)}")
         if lines:
             text = "\n\n".join(lines)
-            file_ = BufferedInputFile(text.encode("utf-8"), filename="All_Acadex_Users.txt")
+            file_ = BufferedInputFile(
+                text.encode("utf-8"), filename="All_Acadex_Users.txt"
+            )
             await message.answer_document(file_)
 
     elif service == "get_paid_users":
-        paid_users = await payment_service.get_all_subscribed_users() 
+        paid_users = await payment_service.get_all_subscribed_users()
         lines = []
         for user in paid_users:
-            lines.append(f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}")
+            lines.append(
+                f"{user.user_id} from {user.university} referrerd by {user.referrer if user.referrer is not None else "no one"}"
+            )
         await message.answer(f"Total paid users on Acadex: {len(lines)}")
         if lines:
             text = "\n\n".join(lines)
-            file_ = BufferedInputFile(text.encode("utf-8"), filename="Paid_Acadex_Users.txt")
+            file_ = BufferedInputFile(
+                text.encode("utf-8"), filename="Paid_Acadex_Users.txt"
+            )
             await message.answer_document(file_)
 
     else:
@@ -455,6 +484,7 @@ async def apply_for_a_marketer(message: Message, state: FSMContext):
         reply_markup=access_buttons,
     )
     await state.set_state(AdminCodeState.admin_code)
+
 
 @router.message(AdminCodeState.admin_code)
 async def verify_admin_code(message: Message):
@@ -599,10 +629,14 @@ async def get_marketer_signup_password(message: Message, state: FSMContext):
         await state.clear()
         return
     try:
-        new_marketer = await payment_service.create_marketer(marketer_model=marketer_model)
+        new_marketer = await payment_service.create_marketer(
+            marketer_model=marketer_model
+        )
     except Exception as e:
         print(e, flush=True)
-        await message.answer("I couldn't create that account. Please try again with another username.")
+        await message.answer(
+            "I couldn't create that account. Please try again with another username."
+        )
         await state.clear()
         return
     await get_marketer_info(marketer=new_marketer, state=state, message=message)
@@ -732,10 +766,14 @@ async def refresh_data(callback: CallbackQuery):
         telegram_id=telegram_id
     )
     if marketer is None:
-        await callback.message.answer("I couldn't find your marketer account. Please log in again.")
+        await callback.message.answer(
+            "I couldn't find your marketer account. Please log in again."
+        )
         return
     if marketer.barred:
-        await callback.message.answer("This marketer account is restricted. Please contact Acadex support.")
+        await callback.message.answer(
+            "This marketer account is restricted. Please contact Acadex support."
+        )
         return
     await get_fresh_market_info(callback=callback, marketer=marketer)
 
@@ -794,9 +832,13 @@ async def get_portal_password(message: Message, state: FSMContext):
         )
         if mode in ("link", "verify"):
             username = data.get("username")
-            saved_user = await payment_service.get_user(user_id=username, session=session)
+            saved_user = await payment_service.get_user(
+                user_id=username, session=session
+            )
             if saved_user is None or not saved_user.password:
-                await message.answer("That account can't be verified right now. Use /login to try again.")
+                await message.answer(
+                    "That account can't be verified right now. Use /login to try again."
+                )
                 await state.clear()
                 return
             stored_password = await _resolve_portal_password(saved_user.password)
@@ -820,12 +862,18 @@ async def get_portal_password(message: Message, state: FSMContext):
                     username=username,
                     password=saved_user.password,
                     level=str(saved_user.level),
-                    referrer=saved_user.referrer if saved_user.referrer is not None else "none",
+                    referrer=(
+                        saved_user.referrer
+                        if saved_user.referrer is not None
+                        else "none"
+                    ),
                 )
                 await message.answer(
-                    "Your account_id was just linked you can now continue with acadex services"
-                    if mode == "link"
-                    else "Verified ✅ You can now continue with acadex services",
+                    (
+                        "Your account_id was just linked you can now continue with acadex services"
+                        if mode == "link"
+                        else "Verified ✅ You can now continue with acadex services"
+                    ),
                     reply_markup=services_buttons,
                 )
                 await state.clear()
@@ -884,7 +932,10 @@ async def get_level(message: Message, state: FSMContext):
                     level = value
         if referrer is not None:
             # users.referrer is a foreign key: an unknown marketer name would crash the insert.
-            if await payment_service.get_marketer_by_username(username=referrer) is None:
+            if (
+                await payment_service.get_marketer_by_username(username=referrer)
+                is None
+            ):
                 referrer = None
         await save_userinfo(
             university=university,
@@ -933,10 +984,14 @@ async def get_level(message: Message, state: FSMContext):
         await message.answer("Check Your Network and try again".title())
     except KeyError:
         await state.clear()
-        await message.answer("Your login session expired. Please use /login to start again.")
+        await message.answer(
+            "Your login session expired. Please use /login to start again."
+        )
     except Exception as e:
         print(f"Login failed: {e!r}", flush=True)
-        await message.answer("Something went wrong saving your details. Please try /login again.")
+        await message.answer(
+            "Something went wrong saving your details. Please try /login again."
+        )
 
 
 def _scrape_finished(task: "asyncio.Task", message: Message):
@@ -949,7 +1004,9 @@ def _scrape_finished(task: "asyncio.Task", message: Message):
     if exc is not None:
         print(f"Scrape task failed: {exc!r}", flush=True)
         asyncio.get_running_loop().create_task(
-            message.answer("Something went wrong while processing your request. Please try again.")
+            message.answer(
+                "Something went wrong while processing your request. Please try again."
+            )
         )
 
 
@@ -959,7 +1016,9 @@ async def run_service(callback: CallbackQuery, bot: Bot, download_info: str):
     telegram_id = message.chat.id
     existing = scraping_tasks.get(telegram_id)
     if existing is not None and not existing.done():
-        await message.answer("You already have a request running. Send 'Stop' to cancel it first.")
+        await message.answer(
+            "You already have a request running. Send 'Stop' to cancel it first."
+        )
         return
     verified_data = await verify_user_for_service(callback=callback)
     if not verified_data:
@@ -1014,6 +1073,11 @@ async def pay_fee_block(callback: CallbackQuery, bot: Bot):
     await run_service(callback, bot, "pay_fee_block")
 
 
+@router.callback_query(F.data == "course_registration")
+async def handle_course_registration(callback: CallbackQuery, bot: Bot):
+    await run_service(callback, bot, "course_registration")
+
+
 @router.callback_query(F.data.startswith("fee:"))
 async def pick_fee(callback: CallbackQuery):
     user_id = callback.message.chat.id
@@ -1021,9 +1085,11 @@ async def pick_fee(callback: CallbackQuery):
     future = future_sessions.get(user_id)
     if future and not future.done():
         callback_data = callback.data
-        fee_name, _, fee_price = callback_data[len("fee:"):].rpartition(":")
+        fee_name, _, fee_price = callback_data[len("fee:") :].rpartition(":")
         if not fee_name:
-            await callback.message.answer("That fee selection is invalid. Please try again.")
+            await callback.message.answer(
+                "That fee selection is invalid. Please try again."
+            )
             return
         future.set_result(f"{fee_name}:{fee_price}")
         await callback.message.answer(
@@ -1210,6 +1276,53 @@ async def handle_edit_confirmation(callback: CallbackQuery, state: FSMContext):
     if future and not future.done():
         future.set_result(state_data)
     await state.clear()
+
+
+@router.callback_query(F.data.startswith("toggle:"))
+async def handle_toggle(callback: CallbackQuery, state: FSMContext):
+    course_id = callback.data.split(":")[1]
+    data = await state.get_data()
+    selected = set(data.get("selected", []))
+    selected.symmetric_difference_update({course_id})
+    await state.update_data(selected=list(selected))
+    courses_buttons = await build_check_buttons(courses=courses, selected=selected)
+    await callback.message.edit_reply_markup(reply_markup=courses_buttons)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "done")
+async def handle_done(callback: CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    selected = data.get("selected", [])
+    if not selected:
+        await callback.message.answer("Please Choose A Course To Register")
+        courses_buttons = await build_check_buttons(courses=courses, selected=selected)
+        await callback.message.edit_reply_markup(courses_buttons)
+        return
+    chosen = [courses[course_id] for course_id in selected]
+    chosen_texts = ",\n\n".join(chosen)
+    confirm_cancel_btns = await confirm_cancel_course_chosen()
+    await callback.message.answer(
+        f"You Picked {chosen_texts}", reply_markup=confirm_cancel_btns
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("confirm-course:"))
+async def handle_confirmation(callback: CallbackQuery, state: FSMContext):
+    user_id = callback.message.chat.id
+    data = await state.get_data()
+    selected = data.get("selected", [])
+    confirmation = callback.data.split(":")[1]
+    future = future_sessions.get(user_id)
+    if confirmation == "yes":
+        if future and not future.done():
+            future.set_result(selected)
+    else:
+        await callback.message.answer("Please Choose The Right Courses To Register")
+        courses_buttons = await build_check_buttons(courses=courses, selected=selected)
+        await callback.message.edit_reply_markup(courses_buttons)
+        return
 
 
 @stop_router.message(F.text.in_({"stop", "Stop", "STOP"}))

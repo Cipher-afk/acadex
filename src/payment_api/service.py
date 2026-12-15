@@ -1,8 +1,20 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
-from sqlmodel import select,asc
-from .db_models import User, Marketer
-from .models import InitPayment, MarketerModel,UserResponseModel,MarketerResponseModel
+from sqlmodel import select, asc
+from .db_models import (
+    User,
+    Marketer,
+    University,
+    Faculty,
+    Department,
+    Student,
+    Level,
+    Grade,
+    GradePointAverage,
+    Course,
+    Se,
+)
+from .models import InitPayment, MarketerModel, UserResponseModel, MarketerResponseModel
 from config import settings
 import hmac, hashlib, json, os, re
 from sqlalchemy import case
@@ -16,7 +28,6 @@ from typing import List
 import httpx
 from buttons import ButtonInfoDict, build_payment_buttons
 from typing import TypedDict
-
 
 PAYSTACK_SECRET = settings.PAYMENT_SECRET_KEY
 bot = Bot(token=settings.BOT_TOKEN)
@@ -189,7 +200,9 @@ class PaymentService:
             statement = select(User)
             results = await session.execute(statement=statement)
             users = results.scalars().all()
-            model_validated_users = (UserResponseModel.model_validate(user) for user in users)
+            model_validated_users = (
+                UserResponseModel.model_validate(user) for user in users
+            )
             return model_validated_users
 
     async def get_all_subscribed_users(self):
@@ -197,7 +210,9 @@ class PaymentService:
             statement = select(User).where(User.is_paid == True)
             results = await session.execute(statement=statement)
             subscribed_users = results.scalars().all()
-            model_validated_users = (UserResponseModel.model_validate(user) for user in subscribed_users)
+            model_validated_users = (
+                UserResponseModel.model_validate(user) for user in subscribed_users
+            )
             return model_validated_users
 
     async def get_all_marketers(self):
@@ -205,13 +220,14 @@ class PaymentService:
             statement = select(Marketer)
             results = await session.execute(statement=statement)
             marketers = results.scalars().all()
-            model_validated_marketers = (MarketerResponseModel.model_validate(marketer) for marketer in marketers)
+            model_validated_marketers = (
+                MarketerResponseModel.model_validate(marketer) for marketer in marketers
+            )
             return model_validated_marketers
 
     async def get_highest_referrer(self):
         marketers = await self.get_all_marketers()
         pass
-
 
     async def is_marketer_password(self, marketer: Marketer, password: str):
         hashed_password = marketer.password
@@ -349,7 +365,10 @@ class PaymentService:
             if not related_users:
                 # Money was taken but we can't match it: keep it for manual reconciliation
                 # instead of silently dropping it.
-                print(f"UNMATCHED PAYSTACK PAYMENT: {reference} user_id={user_id}", flush=True)
+                print(
+                    f"UNMATCHED PAYSTACK PAYMENT: {reference} user_id={user_id}",
+                    flush=True,
+                )
                 await red.rpush(
                     "paystack:unmatched",
                     json.dumps({"reference": reference, "metadata": metadata}),
@@ -361,26 +380,34 @@ class PaymentService:
             for related_user in related_users:
                 exp = _as_date(related_user.expiry)
                 if related_user.is_paid and exp is not None and exp > base_date:
-                    base_date = exp  # paying early extends, instead of discarding, time left
+                    base_date = (
+                        exp  # paying early extends, instead of discarding, time left
+                    )
             weeks = 16 if plan_type == "semester" else 24
             expiry_date = base_date + timedelta(weeks=weeks)
             for related_user in related_users:
                 related_user.is_paid = True
                 related_user.expiry = expiry_date
                 try:
-                    related_user.level = int(metadata.get("level") or related_user.level)
+                    related_user.level = int(
+                        metadata.get("level") or related_user.level
+                    )
                 except (TypeError, ValueError):
                     pass
             await session.commit()
             paid_ttl = max((expiry_date - today).days, 1) * 24 * 60 * 60
-            await save_payment(user_id=user_id, truth_value="truth", ttl_seconds=paid_ttl)
+            await save_payment(
+                user_id=user_id, truth_value="truth", ttl_seconds=paid_ttl
+            )
         except Exception:
             if claim_key:
                 await red.delete(claim_key)  # let Paystack's retry try again
             raise
 
         if channel == "whatsapp":
-            phone = metadata.get("whatsapp_id") or str(telegram_id or "").removeprefix("wa:")
+            phone = metadata.get("whatsapp_id") or str(telegram_id or "").removeprefix(
+                "wa:"
+            )
             gateway_url = os.getenv("WHATSAPP_GATEWAY_URL", "").rstrip("/")
             gateway_token = os.getenv("WHATSAPP_GATEWAY_TOKEN", "")
             if phone and gateway_url and gateway_token:
@@ -445,7 +472,9 @@ class PaymentService:
 
     async def get_user_by_telegram_id(self, telegram_id: str, session: AsyncSession):
         if telegram_id is None:
-            return None  # `== None` would match an arbitrary row with a NULL telegram_id
+            return (
+                None  # `== None` would match an arbitrary row with a NULL telegram_id
+            )
         result = await session.execute(
             select(User).where(telegram_id == User.telegram_id)
         )
@@ -498,12 +527,26 @@ class PaymentService:
         return True
 
 
-class UserService():
-    async def add_university(self):
-        pass
+class UserService:
+    async def add_university(self, university_name: str, session: AsyncSession):
+        edited_university_name = university_name.lower().replace(" ", "_")
+        new_university = University(university_name=university_name)
+        session.add(new_university)
+        await session.commit()
+        return new_university
 
-    async def add_faculty(self):
-        pass
+    async def get_university_by_name(university_name: str, session: AsyncSession):
+        statement = select(University).where(
+            University.university_name == university_name
+        )
+        result = await session.execute(statement=statement)
+        university = result.scalars().all()
+        return university
+
+    async def add_faculty(
+        self, faculty_name: str, university_name: str, session: AsyncSession
+    ):
+        university = await self.get_university_by_name(university_name=university)
 
     async def create_grades(self):
         pass
@@ -549,7 +592,7 @@ class UserService():
 
     async def filter_users_by_lowest_gpa(self):
         pass
-    
+
     async def get_user_courses(self):
         pass
 
@@ -564,5 +607,3 @@ class UserService():
 
     async def get_univeristy_department_with_top_students(self):
         pass
-    
-
