@@ -883,6 +883,8 @@ async def handle_course_registration(
         if index > 0 < 2:
             await semester_link.click()
             await asyncio.sleep(0.5)
+        elif index == 0:
+            pass
         else:
             break
         course_codes = await table_body.locator(
