@@ -911,9 +911,8 @@ async def handle_course_registration(
         courses_buttons = await build_check_buttons(courses=courses)
         selected_courses = await ask_for_wait(
             message=message,
-            text={
-                f"Choose Your {"1st Semester" if index == 0 else "2nd Semester"} Courses"
-            },
+            text=f"Choose Your {"1st Semester" if index == 0 else "2nd Semester"} Courses"
+            ,
             callback_buttons=courses_buttons,
         )
         for selected_ids in selected_courses:
