@@ -1310,6 +1310,7 @@ async def handle_done(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(F.data.startswith("confirm-course:"))
 async def handle_confirmation(callback: CallbackQuery, state: FSMContext):
+    await callback.answer()
     user_id = callback.message.chat.id
     data = await state.get_data()
     selected = data.get("selected", [])
