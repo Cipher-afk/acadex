@@ -165,22 +165,22 @@ async def build_check_buttons(
             text=f"{"✅" if course_id in selected else "🔲"} {course_data}",
             callback_data=f"toggle:{course_id}",
         )
-    builder.button("Done ➡", callback_data="done")
+    builder.button(text="Done ➡", callback_data="done")
     builder.adjust(1)
     return builder.as_markup()
 
 
 async def confirm_cancel_course_chosen():
     builder = InlineKeyboardBuilder()
-    builder.button("Confirm Courses", callback_data="confirm-course:yes")
-    builder.button("Edit Courses", callback_data="confirm-course:no")
+    builder.button(text="Confirm Courses", callback_data="confirm-course:yes")
+    builder.button(text="Edit Courses", callback_data="confirm-course:no")
     builder.adjust(2)
     return builder.as_markup()
 
 
 async def confirm_course_registration():
     builder = InlineKeyboardBuilder()
-    builder.button("Confirm ✅", callback_data="confirm-reg:yes")
-    builder.button("Cancel ❌", callback_data="confirm-reg:no")
+    builder.button(text="Confirm ✅", callback_data="confirm-reg:yes")
+    builder.button(text="Cancel ❌", callback_data="confirm-reg:no")
     builder.adjust(2)
     return builder.as_markup()
