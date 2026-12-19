@@ -919,10 +919,10 @@ async def handle_course_registration(
             await table_body.locator(
                 f"div.form-check>input#{selected_ids}"
             ).first.click()
-        await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg"))
+        await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg.png"))
         await bot.send_photo(
             chat_id=message.chat.id,
-            photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg")),
+            photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg.png")),
             caption=f"{"1st Semester" if index == 0 else "2nd Semester"} Course Registration",
         )
 
