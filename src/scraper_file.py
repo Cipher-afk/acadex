@@ -885,12 +885,12 @@ async def handle_course_registration(
             await nav_tabs.locator("li.nav-item.link2").click()
             print("Clicked the semester link",flush=True)
             await asyncio.sleep(0.5)
-            await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg.png"))
-            await bot.send_photo(
-                chat_id=message.chat.id,
-                photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg.png")),
-                caption=f"{"1st Semester" if index == 0 else "2nd Semester"} Course Registration",
-            )
+            # await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg.png"))
+            # await bot.send_photo(
+            #     chat_id=message.chat.id,
+            #     photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg.png")),
+            #     caption=f"{"1st Semester" if index == 0 else "2nd Semester"} Course Registration",
+            # )
         elif index == 0:
             pass
         else:
@@ -917,6 +917,7 @@ async def handle_course_registration(
         }
         print(new_courses,flush=True)
         courses.update(new_courses)
+        print(courses,flush=True)
         courses_buttons = await build_check_buttons(courses=courses)
         selected_courses = await ask_for_wait(
             message=message,
