@@ -878,12 +878,13 @@ async def handle_course_registration(
     nav_tabs = tables_div.locator("ul.nav.nav-tabs").first
     semester_links = await nav_tabs.locator("li.nav-item").all()
     course_reg_wrapper = page.locator("div#course_reg_wrapper").first
-    table_body = course_reg_wrapper.locator("tbody")
+    course_reg_2_wrapper = page.locator("div#course_reg2_wrapper").first
     for index, semester_link in enumerate(semester_links):
         if index == 1:
             print(semester_link)
             await nav_tabs.locator("li.nav-item.link2").click()
             print("Clicked the semester link",flush=True)
+            course_reg_wrapper = course_reg_2_wrapper
             await asyncio.sleep(0.5)
             # await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg.png"))
             # await bot.send_photo(
@@ -895,6 +896,7 @@ async def handle_course_registration(
             pass
         else:
             break
+        table_body = course_reg_wrapper.locator("tbody")
         course_codes = await table_body.locator(
             "td>span.text-uppercase"
         ).all_text_contents()
