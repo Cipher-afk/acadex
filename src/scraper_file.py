@@ -880,8 +880,9 @@ async def handle_course_registration(
     course_reg_wrapper = page.locator("div#course_reg_wrapper").first
     table_body = course_reg_wrapper.locator("tbody")
     for index, semester_link in enumerate(semester_links):
-        if index > 0 < 2:
+        if index == 1:
             await semester_link.click()
+            print("Clicked the semester link",flush=True)
             await asyncio.sleep(0.5)
         elif index == 0:
             pass
@@ -907,6 +908,7 @@ async def handle_course_registration(
             course_id: course_data
             for course_data, course_id in zip(course_datas, check_boxes_ids)
         }
+        print(new_courses,flush=True)
         courses.update(new_courses)
         courses_buttons = await build_check_buttons(courses=courses)
         selected_courses = await ask_for_wait(

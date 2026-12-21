@@ -546,6 +546,11 @@ class UserService:
         self, faculty_name: str, university_name: str, session: AsyncSession
     ):
         university = await self.get_university_by_name(university_name=university)
+        university_id = university.university_id
+        new_faculty = Faculty(faculty_name=faculty_name,university_id=university_id)
+        session.add(new_faculty)
+        await session.commit()
+        return new_faculty
 
     async def create_grades(self):
         pass
