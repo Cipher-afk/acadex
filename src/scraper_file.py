@@ -881,9 +881,16 @@ async def handle_course_registration(
     table_body = course_reg_wrapper.locator("tbody")
     for index, semester_link in enumerate(semester_links):
         if index == 1:
-            await semester_link.click()
+            print(semester_link)
+            await nav_tabs.locator("li.nav-item.link2").click()
             print("Clicked the semester link",flush=True)
             await asyncio.sleep(0.5)
+            await page.screenshot(full_page=True, path=Path(BASE_DIR, "confirm-course-reg.png"))
+            await bot.send_photo(
+                chat_id=message.chat.id,
+                photo=FSInputFile(Path(BASE_DIR, "confirm-course-reg.png")),
+                caption=f"{"1st Semester" if index == 0 else "2nd Semester"} Course Registration",
+            )
         elif index == 0:
             pass
         else:
