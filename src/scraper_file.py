@@ -918,6 +918,7 @@ async def handle_course_registration(
             for course_data, course_id in zip(course_datas, check_boxes_ids)
         }
         print(new_courses,flush=True)
+        courses.clear()
         courses.update(new_courses)
         print(courses,flush=True)
         courses_buttons = await build_check_buttons(courses=courses)
